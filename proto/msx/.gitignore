@@ -1,0 +1,8 @@
+# build output (build.ps1)
+*.o
+*.rom
+*.bin
+*.map
+*.lis
+/proto
+/disk
