@@ -1,6 +1,6 @@
 ---
 name: zrcp-verify
-description: Verify NextHack behaviour by driving it inside ZEsarUX over ZRCP (read/poke memory, inject keys, decode the screen) on the Next and/or the 128K, or headless inside MAME (mame.ps1) as a second emulator, where fuzz/fuzz.ps1 also fuzzes it for invariant and memory-guard violations. Use whenever a change needs proving in the emulator rather than by reading code — new commands, tiles, AI/movement, traps, save/restore, rendering, the 128K tape loader, timing — and before calling any feature done. There are no automated tests in this repo; this IS the test harness.
+description: Verify NextHack behaviour by driving it inside ZEsarUX over ZRCP (read/poke memory, inject keys, decode the screen) on the Next and/or the 128K, or headless inside MAME (mame.ps1) as a second emulator, where fuzz/fuzz.ps1 also fuzzes it for invariant and memory-guard violations; the MSX port runs headless in openMSX (openmsx.ps1). Use whenever a change needs proving in the emulator rather than by reading code — new commands, tiles, AI/movement, traps, save/restore, rendering, the 128K tape loader, timing — and before calling any feature done. There are no automated tests in this repo; this IS the test harness.
 ---
 
 # Verifying NextHack in the emulator (ZRCP)
@@ -243,6 +243,36 @@ python .claude/skills/zrcp-verify/mameprof.py "$($r.Dir)\log.txt" zx128
   one, so never hard-code positions: read `hero_x`, or poke.
 - A script that stalls (a `waitpc` never met) is killed by `-MaxSeconds` of
   emulated time; the log then lacks `exit` and `Invoke-Mame` warns.
+
+## The MSX in openMSX (`openmsx.ps1`)
+
+The MSX port (`nexthackmsx.rom`, `build-msx.ps1`) runs in openMSX, headless --
+no window, no sound, unthrottled -- from a home folder of its own under
+`%TEMP%\nexthack-openmsx`, so the user's openMSX settings are never touched.
+A first harness, not yet zrcp.ps1's equal (the MSX's is a later phase):
+
+```powershell
+$s = 'G:\nethackNext\port\.claude\skills\zrcp-verify\openmsx.ps1'
+& $s -Machine Gradiente_Expert_DD_Plus -Seconds 14 -Keys 'x|a|.|@8,16' -After 2 -Out $env:TEMP\nh-msx
+```
+
+- After `-Seconds` of emulated time each `|`-step of `-Keys` is typed (openMSX
+  `type`, which follows the machine's layout) or, as `@row,mask`, pressed at
+  that matrix position (the same key on every layout: `@2,64` A, `@8,1` SPACE,
+  `@8,16` LEFT, `@7,128` RETURN), `-After` seconds apart; then `-Out` gets
+  `vram.bin`, `mem.bin` (the CPU's 64 KB as mapped, page 0 = the game's RAM),
+  `state.txt` (pc, sp, the slot register, VDP R0-R7) and `screen.png`
+  (`sc2shot.py`: what the VDP shows, read through its own registers).
+- **Text** is read as on the 128K, through the font: a cell's 8 pattern bytes
+  (VRAM `y*256 + x*8`) matched against the font copy at page 0's `MM_FONT_RAM`
+  (0x0200) in `mem.bin`. The status line's `$` is a tile, so it reads as none.
+- **Machines** (2026-11-22, all pass the title, a game and its turns):
+  C-BIOS_MSX1_BR/EU/JP, Gradiente_Expert_GPC-1, Gradiente_Expert_DD_Plus (a
+  drive: HIMEM 0xDE77), Daewoo_CPC-400S (Korean keyboard), Sony_HB-F500P (its
+  RAM split across subslots), Philips_NMS_8245, Victor_HC-90A. A machine with
+  a disk ROM takes ~14 s to the title; a key typed before then is lost, which
+  looks like a dead keyboard and is not.
+- `png2sc2.py --preview DIR` shows a converted picture without the emulator.
 
 ## Fuzzing (`fuzz/`)
 

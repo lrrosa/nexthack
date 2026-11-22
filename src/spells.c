@@ -49,9 +49,9 @@ static int read_dir(int *dx, int *dy)
 {
     int k;
     msg("In which direction?");
-    in_wait_nokey();
+    key_wait_up();
     k = getkey();
-    in_wait_nokey();
+    key_wait_up();
     *dx = 0; *dy = 0;
     switch (k) {
     case 'h': case  8: *dx = -1;          break;
@@ -126,9 +126,9 @@ void do_cast(void) __banked
         row++;
     }
     print_str(1, (uint8_t)(row + 1), "(letter, else cancel)", C_CYAN | C_BRIGHT);
-    in_wait_nokey();
+    key_wait_up();
     k = getkey();
-    in_wait_nokey();
+    key_wait_up();
     idx = (uint8_t)(k - 'a');
     if (idx >= NSPELL || !(known_spells & (uint8_t)(1u << idx))) {
         msg("Never mind.");

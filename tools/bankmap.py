@@ -5,9 +5,9 @@
 half, and the Bank-5 tenant map -- with overlap detection.
 
 Why this exists: Bank 5 (always mapped at 0x4000-0x7FFF on both targets) is
-carved up by hard-coded #defines scattered across five source files. When one
-tenant grows, the others do NOT move, and nothing in the build catches the
-collision. That is exactly how PREV_VIS ended up sitting INSIDE fov_pool for
+carved up by hand-picked addresses -- since 2026-11-21 one table per target in
+src/memmap.h, read here. When one tenant grows, the others do NOT move, and
+nothing in the build catches the collision. That is exactly how PREV_VIS ended up sitting INSIDE fov_pool for
 two releases (0.10.0 grew the pool 4->12 slots; the repaint copy at 0x6C00 then
 silently corrupted two parked levels' fog of war).
 
@@ -60,24 +60,23 @@ def const(name, files, default=None):
     sys.exit('bankmap: constant %s not found in %s' % (name, ', '.join(files)))
 
 
-def addr(symbol, filename, zx_variant=False):
-    """Address from a `#define <symbol> ((type *)0xNNNNu)` in filename.
-
-    item_int.h defines `inv` twice behind #ifdef __ZXNEXT; zx_variant picks the
-    128K one (the first of the pair, inside the #ifndef branch is target
-    dependent, so both are collected and chosen by value).
-    """
-    text = _read(filename)
-    hits = re.findall(r'#define\s+%s\s+\(\([^)]*\*\)\s*0x([0-9A-Fa-f]+)u?\)'
-                      % re.escape(symbol), text)
-    if not hits:
-        sys.exit('bankmap: address for %s not found in %s' % (symbol, filename))
-    vals = sorted(int(h, 16) for h in hits)
-    if len(vals) == 1:
-        return vals[0]
-    # two variants: the 128K one is the higher address (Bank 5 sits above the
-    # ULA screen there), the Next one the lower (it uses the tile-def tail)
-    return vals[-1] if zx_variant else vals[0]
+def mm(name, target):
+    """MM_<name> for target ('next' or 'zx128') out of src/memmap.h: the
+    #define in that target's block, its value hex or another MM_ name of the
+    same block (the Next's secret.c labels are `MM_SEEN MM_DIST`)."""
+    guard = {'next': '__ZXNEXT', 'zx128': '__SPECTRUM'}[target]
+    m = re.search(r'^#(?:el)?if\s+defined\(%s\)\s*$(.*?)^#(?:elif|else|endif)\b'
+                  % guard, _read('memmap.h'), re.M | re.S)
+    if not m:
+        sys.exit('bankmap: memmap.h has no block for %s' % target)
+    vals = dict(re.findall(r'^#define\s+(MM_\w+)\s+(\S+)', m.group(1), re.M))
+    v, seen = 'MM_' + name, set()
+    while v.startswith('MM_'):
+        if v in seen or v not in vals:
+            sys.exit('bankmap: memmap.h has no %s for %s' % (v, target))
+        seen.add(v)
+        v = vals[v]
+    return int(v, 16)
 
 
 def obj_size():
@@ -116,10 +115,10 @@ def bank5_map(target):
     dug_max = const('DUG_MAX', ['levelfov.c'])
     objsz = obj_size()             # obj_t: otyp, ench, ero, worn, buc, qty
 
-    dist_a = addr('dist', 'monster_ai.c')
-    bfsq_a = addr('bfsq', 'monster_ai.c')
+    dist_a = mm('DIST', target)
+    bfsq_a = mm('BFSQ', target)
     # the pick-axe's tunnels (1.6): a count byte, then 3 B a dug cell
-    items = [(addr('dug_pool', 'levelfov.c'), 1 + dug_max * 3, 'dug_pool',
+    items = [(mm('DUG_POOL', target), 1 + dug_max * 3, 'dug_pool',
               'count + DUG_MAX %d x 3 B' % dug_max)]
 
     if target == 'next':
@@ -127,7 +126,7 @@ def bank5_map(target):
         items += [
             (0x4000, (128 + ntiles) * 32, 'tile definitions',
              '128 font + %d graphic, 32 B each (4bpp)' % ntiles),
-            (addr('inv', 'item_int.h'), maxinv * objsz, 'inv[]',
+            (mm('INV', target), maxinv * objsz, 'inv[]',
              'MAXINV %d x %d B' % (maxinv, objsz)),
             (0x5C00, 0, '-- NextZXOS sysvars --', 'tile defs must end below here'),
             (0x6000, tm_w * tm_h * 2, 'tilemap',
@@ -137,29 +136,29 @@ def bank5_map(target):
         ]
     else:
         tm_w = 32
-        udg = addr('udg_bitmap', 'platform.h')
+        udg = mm('UDG_BITMAP', target)
         udg_asm = asm_equ('UDG_BITMAP', 'puttile_asm.asm')
         note = 'NTILES %d x 8 B' % ntiles
         if udg_asm is not None and udg_asm != udg:
-            note += '  !! puttile_asm.asm disagrees: 0x%04X' % udg_asm
+            note += '  !! puttile_asm.asm disagrees with memmap.h: 0x%04X' % udg_asm
         # the mirrored-UDG annex (T_HERO_R..): ids past the range inv blocks,
         # reached by the blit's own udg_bitmap + (id-128)*8 formula
         mir = re.findall(r'#define\s+T_\w+_R\s+(\d+)', _read('platform.h'))
-        font = addr('font_ram', 'platform.h')
+        font = mm('FONT_RAM', target)
         font_asm = asm_equ('FONT_RAM', 'puttile_asm.asm')
         fnote = 'codes 32..127 x 8 B, copied in by tm_init'
         if font_asm is not None and font_asm != font:
-            fnote += '  !! puttile_asm.asm disagrees: 0x%04X' % font_asm
+            fnote += '  !! puttile_asm.asm disagrees with memmap.h: 0x%04X' % font_asm
         items += [
             (0x4000, 6144, 'ULA pixel bitmap', 'SCRN_BASE'),
             (0x5800, 768, 'ULA attributes', 'ATTR_BASE'),
             (font, 96 * 8, 'font', fnote),
-            (addr('VIEW_SHADOW', 'nexthack.c'), maph * tm_w * 2, 'VIEW_SHADOW',
+            (mm('VIEW_SHADOW', target), maph * tm_w * 2, 'VIEW_SHADOW',
              'MAPH %d x %d cols x 2 B' % (maph, tm_w)),
-            (addr('SSHADOW', 'nexthack.c'), 2 * tm_w * 2, 'SSHADOW',
+            (mm('SSHADOW', target), 2 * tm_w * 2, 'SSHADOW',
              'status rows 22-23'),
             (udg, ntiles * 8, 'udg_bitmap', note),
-            (addr('inv', 'item_int.h', zx_variant=True), maxinv * objsz, 'inv[]',
+            (mm('INV', target), maxinv * objsz, 'inv[]',
              'MAXINV %d x %d B' % (maxinv, objsz)),
         ]
         if mir:
@@ -169,22 +168,22 @@ def bank5_map(target):
                           'ids %d-%d, via udg_bitmap+(id-128)*8'
                           % (ids[0], ids[-1])))
         items += [
-            (addr('fov_pool', 'levelfov.c'), fov_slots * fov_bytes, 'fov_pool',
+            (mm('FOV_POOL', target), fov_slots * fov_bytes, 'fov_pool',
              'FOV_SLOTS %d x %d B' % (fov_slots, fov_bytes)),
-            (addr('PREV_VIS', 'nexthack.c'), fov_bytes, 'PREV_VIS',
+            (mm('PREV_VIS', target), fov_bytes, 'PREV_VIS',
              'one vis bitmap'),
             (dist_a, mapw * maph, 'dist[] (BFS)', 'MAPW*MAPH'),
             (bfsq_a, bfsq_size * 2, 'bfsq[] (BFS)', 'BFSQ_SIZE %d x 2 B' % bfsq_size),
             # draw_map's full path (dm_row in puttile_asm.asm): the cells it
             # painted a monster on, and its char -> tile table
-            (addr('MON_MAP', 'nexthack.c'), fov_bytes, 'MON_MAP',
+            (mm('MON_MAP', target), fov_bytes, 'MON_MAP',
              'drawn monsters, 1 bit a cell'),
         ]
-        ctab = addr('DM_CTAB', 'nexthack.c')
+        ctab = mm('DM_CTAB', target)
         ctab_asm = asm_equ('DM_CTAB', 'puttile_asm.asm')
         note = 'dm_row: char -> tile'
         if ctab_asm is not None and ctab_asm != ctab:
-            note += '  !! puttile_asm.asm disagrees: 0x%04X' % ctab_asm
+            note += '  !! puttile_asm.asm disagrees with memmap.h: 0x%04X' % ctab_asm
         items.append((ctab, 128, 'DM_CTAB', note))
 
     return sorted(items, key=lambda t: (t[0], t[1]))

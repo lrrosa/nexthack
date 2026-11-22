@@ -22,30 +22,35 @@ function Get-ModuleList([string]$file, [string]$var) {
 
 $next  = Get-ModuleList 'build.ps1'       'srcs'
 $zx128 = Get-ModuleList 'build-zx128.ps1' 'csrcs'
-"  build.ps1 compiles $($next.Count) modules, build-zx128.ps1 $($zx128.Count)"
+$msx   = Get-ModuleList 'build-msx.ps1'   'csrcs'
+"  build.ps1 compiles $($next.Count) modules, build-zx128.ps1 $($zx128.Count), build-msx.ps1 $($msx.Count)"
 
 # throws on an undeclared module, a stale declaration, or a split colocate group
 Import-BankManifest -Target next  -Modules $next  | Out-Null
 Import-BankManifest -Target zx128 -Modules $zx128 | Out-Null
+Import-BankManifest -Target msx   -Modules $msx   | Out-Null
 "  banks.json: every module declared, no stale entries, colocate groups intact"
 
 $missing = @()
-foreach ($m in (($next + $zx128) | Sort-Object -Unique)) {
+foreach ($m in (($next + $zx128 + $msx) | Sort-Object -Unique)) {
     if (-not (Test-Path (Join-Path $root "src/$m.c"))) { $missing += $m }
 }
 if ($missing) { throw "declared but no source file: $($missing -join ', ')" }
-"  all $((($next + $zx128) | Sort-Object -Unique).Count) modules have a src/*.c"
+"  all $((($next + $zx128 + $msx) | Sort-Object -Unique).Count) modules have a src/*.c"
 
 # a bank a module is assigned to must be either in the pool or deliberately
 # pinned outside it (the Layer 2 image banks); a typo would land somewhere the
-# packer never looks at and the linker never ORGs
+# packer never looks at and the linker never ORGs. An MSX bank has two names,
+# CODE_n and RODATA_n (its _pool lists the CODE_ ones), so a RODATA_n is real
+# when its CODE_n is.
 $man = Get-Content (Join-Path $root 'banks.json') -Raw | ConvertFrom-Json
-foreach ($target in 'next', 'zx128') {
+foreach ($target in 'next', 'zx128', 'msx') {
     $pool = $man.$target._pool
     foreach ($p in $man.$target.PSObject.Properties) {
         if ($p.Name.StartsWith('_')) { continue }
         foreach ($b in @($p.Value.code, $p.Value.const)) {
-            if ($b -and $b -notin $pool -and $b -notmatch '^BANK_(1[6-9]|2[01])$') {
+            $b2 = if ($b) { $b -replace '^RODATA_', 'CODE_' }
+            if ($b -and $b2 -notin $pool -and $b -notmatch '^BANK_(1[6-9]|2[01])$') {
                 throw "$target/$($p.Name): bank '$b' is neither in _pool nor a Layer 2 image bank"
             }
         }

@@ -40,7 +40,7 @@
 #ifndef __ZXNEXT
 /* nexthack.c's renderer state: what is on screen, cell for cell, and the
  * first map column the 32-column viewport shows */
-#define VIEW_SHADOW ((uint8_t *)0x6000u)
+#define VIEW_SHADOW ((uint8_t *)MM_VIEW_SHADOW)
 extern uint8_t vx_origin;
 #endif
 
@@ -146,7 +146,7 @@ uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY
     uint16_t si;
     x0 = vx_origin; x1 = (uint8_t)(vx_origin + TM_W - 1);
 #endif
-    in_wait_nokey();
+    key_wait_up();
     key_rpt_slow(1);         /* the cursor glides gentler than the walk (Next) */
     for (;;) {
 #ifdef __ZXNEXT
@@ -173,7 +173,7 @@ uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY
         case 'n': if (cx < x1) cx++; if (cy < MAPH - 1) cy++; break;
         default:                       /* any other key ends it */
             key_rpt_slow(0);
-            in_wait_nokey();
+            key_wait_up();
             *px = cx; *py = cy;
             return (uint8_t)(k == 13 || k == '.' || k == ',');
         }

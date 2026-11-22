@@ -266,9 +266,9 @@ static void save_refused(uint8_t why)
     print_str(1, 10, "Delete it and start fresh?",   C_YELLOW | C_BRIGHT);
     print_str(1, 11, "y / n",                        C_YELLOW | C_BRIGHT);
 #endif
-    in_wait_nokey();
+    key_wait_up();
     do { k = getkey(); } while (k != 'y' && k != 'Y' && k != 'n' && k != 'N');
-    in_wait_nokey();
+    key_wait_up();
     if (k == 'y' || k == 'Y') file_remove(SAVE_NAME);
     map_dirty = 1;              /* the prompt drew over the playfield */
 }

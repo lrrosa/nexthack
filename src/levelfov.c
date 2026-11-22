@@ -45,7 +45,7 @@ extern uint8_t gold_taken[], item_taken[];   /* persistence masks (levelgen.c) *
  *    at 0x6000, BFS at 0x7400), so the grown pool lives in resident BSS --
  *    the item.c reclaim is what pays for it. */
 #ifndef __ZXNEXT
-#define fov_pool ((uint8_t *)0x68A0u)
+#define fov_pool ((uint8_t *)MM_FOV_POOL)
 #else
 static uint8_t fov_pool_buf[(uint16_t)FOV_SLOTS * FOV_BYTES];
 #define fov_pool fov_pool_buf
@@ -88,7 +88,7 @@ static uint8_t  last_dlvl;                        /* dlvl cur_slot was resolved 
  * 54 there and are skipped, like the floor kind in 1.6.1. */
 #define DUG_LV(t) ((uint8_t)((t) & 0x3Fu))      /* a record's level */
 #define DUG_MAX  128
-#define dug_pool ((uint8_t *)0x7C90u)    /* 1 + DUG_MAX*3 B: ends 0x7E11 */
+#define dug_pool ((uint8_t *)MM_DUG_POOL)    /* 1 + DUG_MAX*3 B: ends 0x7E11 */
 
 /* the hero has dug (x,y) open on this level: remember it. y | DUG_FLOOR:
  * the cell is floor now (a dried fountain), not a tunnel */

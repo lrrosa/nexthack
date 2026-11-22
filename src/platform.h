@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Leonardo Roman da Rosa */
 /* platform.h - hardware layer: display, tile/font graphics, text/messages and
- * keyboard. Two targets share this API: the ZX Spectrum Next (+zxn, hardware
- * tilemap, __ZXNEXT) and the plain ZX Spectrum 128K (+zx, ULA + 1-bit UDGs).
+ * keyboard. Three targets share this API: the ZX Spectrum Next (+zxn, hardware
+ * tilemap, __ZXNEXT), the plain ZX Spectrum 128K (+zx, ULA + 1-bit UDGs) and
+ * the MSX1 (+msx, __MSX__: SCREEN 2 drawn cell by cell as the 128K draws the
+ * ULA, platform_msx.c). The MSX takes every narrow-screen #else the 128K does.
  * Nothing game-specific lives here. */
 #ifndef PLATFORM_H
 #define PLATFORM_H
@@ -10,10 +12,13 @@
 #include <stdint.h>
 #ifdef __ZXNEXT
 #include <arch/zxn.h>     /* ZXN_WRITE_REG / ZXN_READ_REG, zx_border */
-#else
+#elif !defined(__MSX__)
 #include <arch/zx.h>      /* ULA: zx_border, screen/attr address helpers (+zx) */
 #endif
+#ifndef __MSX__
 #include <input.h>        /* in_inkey, in_wait_nokey, in_pause       */
+#endif
+#include "memmap.h"       /* where the fixed buffers and sysvars are */
 
 /* ---- colour offsets (0..15): low 3 bits = hue, +8 = bright ---- */
 #define C_BLACK   0
@@ -137,7 +142,7 @@ void    puttile_attr(uint8_t x, uint8_t y, uint8_t tile, uint8_t attr); /* UDG +
  * VIEW_SHADOW (0x6000), SSHADOW (0x6600) and the BFS scratch (0x7400). SDCC
  * rejects a cast to a pointer-to-array, so it is a flat pointer indexed
  * udg_bitmap[tile*8 + row] (the asm blits use the same base + index*8). */
-#define udg_bitmap ((uint8_t *)0x6680u)
+#define udg_bitmap ((uint8_t *)MM_UDG_BITMAP)
 /* The game's font (font_data.h: codes 32..127, 8 B each), copied here by
  * tm_init and read by putcell (puttile_asm.asm: FONT_RAM, which must agree)
  * in place of the ROM's at 0x3D00. 0x5D00-0x5FFF is the BASIC loader's
@@ -146,7 +151,7 @@ void    puttile_attr(uint8_t x, uint8_t y, uint8_t tile, uint8_t attr); /* UDG +
  * returns to BASIC or prints through RST 16, and esxDOS works in its own RAM
  * (proven by a save and restore leaving the copy intact). Ends exactly where
  * VIEW_SHADOW begins. */
-#define font_ram ((uint8_t *)0x5D00u)
+#define font_ram ((uint8_t *)MM_FONT_RAM)
 extern const uint8_t udg_ink[NTILES];
 /* Mirrored companions (hero/dog/rat facing RIGHT): bit-reversed copies built
  * by build_udgs at startup. Their ids are NOT consecutive with the base tiles:
@@ -181,6 +186,45 @@ int getkey_rpt(void);
 /* slow getkey_rpt's held repeat while a modal cursor is up (farlook); pass 0
  * to restore the walk pace. No-op on the 128K, whose pace already fits. */
 void key_rpt_slow(uint8_t on);
+/* The two raw reads under those, and what the game calls instead of input.h,
+ * which only z88dk's ZX libraries have: key_poll is the key down now (0 for
+ * none), key_wait_up waits until every key is up. Both ZX targets take them
+ * from the library as they are; the MSX scans its own matrix. */
+#ifdef __MSX__
+int  msx_inkey(void);
+void msx_wait_nokey(void);
+#define key_poll()    msx_inkey()
+#define key_wait_up() msx_wait_nokey()
+#else
+#define key_poll()    in_inkey()
+#define key_wait_up() in_wait_nokey()
+#endif
+
+/* ---- the ROM's frame interrupt ----
+ * Its IM1 handler counts frames in FRAMES and latches each new key press in
+ * FLAGS bit 5 (MM_FRAMES, MM_FLAGS). The 128K always takes it; the bare .nex
+ * runs with interrupts off, so there neither ever moves and whoever times by
+ * the clock also counts polls (RPT_GUARD). The MSX's handler is our own
+ * (platform_msx.c) and does both, in JIFFY and a page-0 byte. Read them
+ * through these names, not by address. */
+#define frame_clock       (*(volatile uint8_t  *)MM_FRAMES)       /* low byte  */
+#define frame_clock16     (*(volatile uint16_t *)MM_FRAMES)       /* low word  */
+#define frame_clock_hi    (*((volatile uint8_t *)MM_FRAMES + 2))  /* top byte  */
+#define key_latched()     (*(volatile uint8_t *)MM_FLAGS & 0x20)
+#define key_latch_clear() (*(volatile uint8_t *)MM_FLAGS &= (uint8_t)~0x20)
+
+#ifdef __MSX__
+/* ---- the MSX's own (platform_msx.c) ---- */
+#define zx_border(c)  ((void)0)   /* the backdrop is set once, black, at boot */
+void msx_boot(void);              /* page 0 -> RAM with our interrupt handler,
+                                   * then SCREEN 2; from tm_init, before
+                                   * anything touches a page-0 buffer */
+void vdp_cls(void);               /* every cell blank, black on black */
+/* A SCREEN 2 picture (tools/png2sc2.py): 6144 pattern bytes and 6144 colour
+ * bytes in the cell-by-cell layout the renderer keeps. Called from the bank
+ * the picture lives in (title_sc2.c), which stays mapped while this runs. */
+void sc2_show(const uint8_t *pat, const uint8_t *col);
+#endif
 
 /* ---- save-file I/O via NextZXOS/esxDOS ---- */
 #define FILE_ERR 0xFF                        /* handle returned on failure */

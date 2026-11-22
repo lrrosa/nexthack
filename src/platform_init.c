@@ -2,7 +2,9 @@
  * Copyright (C) 2026 Leonardo Roman da Rosa */
 /* platform_init.c - BANKED one-time display setup (runs once from main).
  * __ZXNEXT: tilemap/font/4bpp-tile/palette setup + the const-banked gfx[]
- * table. +zx: build the 27 1-bit UDGs (from udg_src[]) + clear the ULA. */
+ * table. +zx: build the 27 1-bit UDGs (from udg_src[]) + clear the ULA.
+ * The MSX shares the +zx half: its screen takes the same UDGs and font, and
+ * msx_boot (platform_msx.c) first gives it the page-0 RAM they live in. */
 
 #include "platform.h"
 #include "font_data.h"   /* font_data[]: const in this bank, read once below */
@@ -518,6 +520,9 @@ static void build_udgs(void)
 void tm_init(void) __banked
 {
     uint16_t i;
+#ifdef __MSX__
+    msx_boot();     /* page 0 -> RAM (udg_bitmap and font_ram are there), SCREEN 2 */
+#endif
     build_udgs();   /* reads udg_src[] (this bank), fills resident udg_bitmap[] */
     for (i = 0; i < 96 * 8; i++)          /* the font, where putcell reads it */
         font_ram[i] = font_data[i];

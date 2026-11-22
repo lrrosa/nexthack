@@ -18,7 +18,7 @@
 
 function Import-BankManifest {
     param(
-        [Parameter(Mandatory)][ValidateSet('next', 'zx128')][string]$Target,
+        [Parameter(Mandatory)][ValidateSet('next', 'zx128', 'msx')][string]$Target,
         [Parameter(Mandatory)][string[]]$Modules,
         [string]$Path = 'banks.json'
     )
@@ -53,7 +53,10 @@ function Import-BankManifest {
         $out[$m] = @{
             Flags = $flags
             Stamp = "$Target code=$($e.code) const=$($e.const)"
-            Banks = @(@($e.code, $e.const | Where-Object { $_ }) | Sort-Object -Unique)
+            # An MSX MegaROM bank n has two section names, CODE_n and RODATA_n:
+            # one bank, so the colocate check below must see one name.
+            Banks = @(@($e.code, $e.const | Where-Object { $_ } |
+                        ForEach-Object { $_ -replace '^(CODE|RODATA)_(\d+)$', 'BANK_$2' }) | Sort-Object -Unique)
         }
     }
 

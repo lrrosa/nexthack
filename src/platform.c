@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Leonardo Roman da Rosa */
-/* platform.c - hardware layer for two targets:
+/* platform.c - hardware layer for three targets:
  *
  *  __ZXNEXT (+zxn): the Next hardware TILEMAP (80x32). Bank 5 (0x4000-0x7FFF):
  *    0x4000 tile definitions (4bpp 8x8), 0x6000 tilemap (id+attr per cell).
@@ -11,10 +11,17 @@
  *    0x5800 attributes. Text copies the ROM 1bpp font straight into the bitmap;
  *    map cells are 27 1-bit UDGs (udg_bitmap[]) with one ink each.
  *
- * The game logic and the platform API are identical for both. */
+ *  __MSX__ (MSX1): SCREEN 2, drawn the way the 128K draws the ULA -- the same
+ *    32x24 cells, font and 1-bit tiles, a Spectrum attribute per cell -- so it
+ *    shares everything below but the screen itself, which platform_msx.c
+ *    keeps (its cell blits, keyboard and interrupt handler).
+ *
+ * The game logic and the platform API are identical for all three. */
 
 #include "platform.h"
+#ifndef __MSX__
 #include <arch/zxn/esxdos.h>
+#endif
 
 #ifndef __ZXNEXT
 /* Row 0, the message line, holds nothing but spaces. Then msg("") -- which
@@ -72,8 +79,11 @@ void tm_cls(void)
 
 #else
 /* -------------------- plain ZX Spectrum 128K (ULA) -------------------- */
+/* (and the MSX, whose cells take the same attribute byte: platform_msx.c) */
+#ifndef __MSX__
 #define SCRN_BASE 0x4000u      /* pixel bitmap */
 #define ATTR_BASE 0x5800u      /* attributes   */
+#endif
 
 /* Each tile's base attribute, ink | paper<<3; draw_map ORs in BRIGHT for
  * in-sight cells. Every map path takes the whole byte, so a tile may have a
@@ -127,6 +137,13 @@ const uint8_t udg_ink[NTILES] = {
  * 0x4000 + (y&0x18)*256 + (y&7)*32 + x; the attribute 0x5800 + (y>>3)*256 +
  * (y&7)*32 + x; text attr = (coff&7)|(BRIGHT?0x40:0), tiles = udg_ink|0x40. */
 
+#ifdef __MSX__
+void tm_cls(void)
+{
+    vdp_cls();                                     /* platform_msx.c */
+    msg_clear = 1;
+}
+#else
 void tm_cls(void)
 {
     uint8_t *p = (uint8_t *)SCRN_BASE;
@@ -136,6 +153,7 @@ void tm_cls(void)
     for (i = 0; i < 768; i++) p[i] = 0;            /* black ink on black */
     msg_clear = 1;
 }
+#endif
 #endif  /* __ZXNEXT */
 
 /* ---- text helpers (shared) ----
@@ -233,7 +251,9 @@ void clear_line(uint8_t y, uint8_t coff)
 #endif
 }
 
-/* ---- save-file I/O (NextZXOS/esxDOS). Returns FILE_ERR on failure. ---- */
+/* ---- save-file I/O (NextZXOS/esxDOS). Returns FILE_ERR on failure. ----
+ * The MSX's goes through the disk ROM's BDOS instead, in platform_msx.c. */
+#ifndef __MSX__
 
 /* esxDOS lives on RST 8. The Next always has NextZXOS, but a plain 128K usually
  * has no DivMMC -- there RST 8 is the ROM error restart, so an unguarded esxDOS
@@ -300,6 +320,7 @@ void file_remove(const char *name)
 {
     esx_f_unlink(name);
 }
+#endif  /* !__MSX__ */
 
 /* ---- message line (row 0). Overwrites left-to-right and pads with spaces
  * (no full-line clear first), so it does not flicker. ---- */
@@ -355,12 +376,12 @@ void msg_more(const char *s)
 #else
     print_str(24, 1, "--More--", C_CYAN | C_BRIGHT);
 #endif
-    in_wait_nokey();
+    key_wait_up();
     getkey();
-    in_wait_nokey();
+    key_wait_up();
 #ifndef __ZXNEXT
     {
-        const uint8_t *sh = (const uint8_t *)0x6000u + 48;   /* map row 0, col 24 */
+        const uint8_t *sh = (const uint8_t *)MM_VIEW_SHADOW + 48; /* map row 0, col 24 */
         uint8_t x;
         for (x = 24; x < 32; x++, sh += 2) puttile_attr(x, 1, sh[0], sh[1]);
     }
@@ -409,7 +430,7 @@ int getkey(void)
 {
     int k;
     do {
-        k = in_inkey();
+        k = key_poll();
     } while (k == 0);
     return k;
 }
@@ -469,8 +490,8 @@ int getkey_rpt(void)
 #ifndef __ZXNEXT
     static uint8_t given;               /* FRAMES when `last` was handed out */
 #endif
-    volatile uint8_t *fr = (volatile uint8_t *)23672;   /* FRAMES lsb, 50 Hz */
-    int k = in_inkey();
+    volatile uint8_t *fr = &frame_clock;                /* FRAMES lsb, 50 Hz */
+    int k = key_poll();
     if (k != 0 && k == last) {          /* the same key is still held */
         uint8_t n = rpt ? rpt_next : RPT_FIRST;
 #ifdef __ZXNEXT
@@ -478,7 +499,7 @@ int getkey_rpt(void)
             uint8_t  f = *fr;
             uint16_t guard = RPT_GUARD;
             while (*fr == f && --guard) {
-                int kk = in_inkey();
+                int kk = key_poll();
                 if (kk != 0 && kk != last) {   /* rolled to a NEW key: act now */
                     last = kk; rpt = 0; return kk;
                 }
@@ -491,7 +512,7 @@ int getkey_rpt(void)
 #else
         uint16_t guard = (uint16_t)(RPT_GUARD * n);
         while ((uint8_t)(*fr - given) < n && --guard) {  /* see RPT_FIRST */
-            int kk = in_inkey();
+            int kk = key_poll();
             if (kk != 0 && kk != last) {       /* rolled to a NEW key: act now */
                 last = kk; rpt = 0; given = *fr; return kk;
             }
@@ -500,7 +521,7 @@ int getkey_rpt(void)
 #endif
         /* still down? require two 0s in a row before believing a release, so a
          * single missed scan can't drop us back to the slow first-repeat beat */
-        if (in_inkey() != 0 || in_inkey() != 0) {
+        if (key_poll() != 0 || key_poll() != 0) {
             rpt = 1;
 #ifndef __ZXNEXT
             given = *fr;
@@ -509,7 +530,7 @@ int getkey_rpt(void)
         }
     }
     last = 0; rpt = 0;
-    do { k = in_inkey(); } while (k == 0);   /* block for a fresh press */
+    do { k = key_poll(); } while (k == 0);   /* block for a fresh press */
     last = k;
 #ifndef __ZXNEXT
     given = *fr;

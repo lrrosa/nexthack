@@ -961,9 +961,9 @@ static uint8_t list_row(uint8_t row, uint8_t last)
 {
     if (row <= last) return row;
     print_str(0, 23, "--More--", C_CYAN | C_BRIGHT);
-    in_wait_nokey();
+    key_wait_up();
     getkey();
-    in_wait_nokey();
+    key_wait_up();
     for (row = 1; row <= 23; row++) clear_line(row, C_BLACK);
     return 1;
 }
@@ -1470,7 +1470,7 @@ void do_pickup(void) __banked
         x = print_str(x, 0, " ", C_WHITE | C_BRIGHT);
         x = put_uint(x, 0, price, C_YELLOW | C_BRIGHT);
         print_str(x, 0, "g? y/n", C_WHITE | C_BRIGHT);
-        in_wait_nokey();                              /* release the ',' */
+        key_wait_up();                              /* release the ',' */
         k = getkey();
         if (k != 'y' && k != 'Y') { msg("You leave it on the shelf."); return; }
         if (!inv_add(&o)) { msg("Your pack is full."); return; }
@@ -1542,9 +1542,9 @@ void do_drop(void) __banked
         }
     }
 
-    in_wait_nokey();
+    key_wait_up();
     k = getkey();
-    in_wait_nokey();
+    key_wait_up();
     menu_tail_clear();                  /* a long list ran past the status bar */
     s = (k >= 'a' && (uint8_t)(k - 'a') < inv_count) ? (k - 'a') : -1;
     if (s < 0) return;                  /* cancelled; the caller redraws */
@@ -1617,9 +1617,9 @@ void do_drop(void) __banked
         if (inv[i].worn) print_str(x, r2, "*", C_CYAN | C_BRIGHT);  /* equipped */
     }
 
-    in_wait_nokey();
+    key_wait_up();
     k = getkey();
-    in_wait_nokey();
+    key_wait_up();
     clear_line(0, C_BLACK);             /* wipe the header row (a cancel shows no
                                          * message to overwrite it) */
     s = (k >= 'a' && (uint8_t)(k - 'a') < inv_count) ? (k - 'a') : -1;
@@ -1690,9 +1690,9 @@ void show_inventory(void) __banked
         }
     }
 
-    in_wait_nokey();    /* wait for the 'i' that opened this to be released */
+    key_wait_up();    /* wait for the 'i' that opened this to be released */
     getkey();           /* then wait for a fresh key press                  */
-    in_wait_nokey();
+    key_wait_up();
     /* the caller redraws the map afterwards */
 }
 #else
@@ -1724,9 +1724,9 @@ void show_inventory(void) __banked
         }
     }
 
-    in_wait_nokey();    /* wait for the 'i' that opened this to be released */
+    key_wait_up();    /* wait for the 'i' that opened this to be released */
     getkey();           /* then wait for a fresh key press                  */
-    in_wait_nokey();
+    key_wait_up();
     clear_line(0, C_BLACK);   /* viewing costs no turn, so no message clears the
                                * header row -- wipe it so it doesn't stick on the
                                * message line after the map is redrawn below */
@@ -1753,9 +1753,9 @@ static void disc_top(void)
 
 static void disc_wait(void)
 {
-    in_wait_nokey();
+    key_wait_up();
     getkey();
-    in_wait_nokey();
+    key_wait_up();
 }
 
 void show_discoveries(void) __banked
@@ -1872,9 +1872,9 @@ int select_item(char cls) __banked
     print_str(2, (uint8_t)(row + 1),
               "(press the letter, any other key cancels)", C_CYAN | C_BRIGHT);
 
-    in_wait_nokey();
+    key_wait_up();
     k = getkey();
-    in_wait_nokey();
+    key_wait_up();
     menu_tail_clear();
     if (k >= 'a' && (uint8_t)(k - 'a') < inv_count &&
         cls_match((uint8_t)(k - 'a'), cls))
@@ -1914,9 +1914,9 @@ int select_item(char cls) __banked
     print_str(0, (uint8_t)(row + 1),
               "(letter, else cancel)", C_CYAN | C_BRIGHT);
 
-    in_wait_nokey();
+    key_wait_up();
     k = getkey();
-    in_wait_nokey();
+    key_wait_up();
     if (k >= 'a' && (uint8_t)(k - 'a') < inv_count &&
         cls_match((uint8_t)(k - 'a'), cls))
         return k - 'a';

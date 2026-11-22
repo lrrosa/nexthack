@@ -89,9 +89,9 @@ void pick_class(void) __banked
         print_str(7, y, classes[i].name, C_CYAN | C_BRIGHT);
     }
     print_str(4, 21, "Press a-h", C_WHITE | C_BRIGHT);
-    in_wait_nokey();
+    key_wait_up();
     do { k = getkey(); } while (k < 'a' || k >= 'a' + NCLASS);
-    in_wait_nokey();
+    key_wait_up();
 
     class_apply((uint8_t)(k - 'a'));
     map_dirty = 1;                  /* the menu drew over everything */

@@ -72,28 +72,28 @@ start_game:
         case 'n': try_move(+1, +1); break;            /* down-right */
 
         /* NetHack-style commands (debounced: one press = one action) */
-        case ',': do_pickup();      turns++; acted = 1; in_wait_nokey(); break;
-        case 'w': do_wield();       turns++; acted = 1; in_wait_nokey(); break;
-        case 'W': do_wear();        turns++; acted = 1; in_wait_nokey(); break;
-        case 'P': do_puton();       in_wait_nokey(); break;   /* sets its own turn */
-        case 'T': do_takeoff();     in_wait_nokey(); break;   /* so does this one */
-        case 'q': do_quaff();       in_wait_nokey(); break;   /* set acted/turns */
-        case 'e': do_eat();         in_wait_nokey(); break;   /* themselves, so a */
-        case 'r': do_read();        in_wait_nokey(); break;   /* cancel costs none */
-        case 't': do_throw();       in_wait_nokey(); break;   /* throw a weapon   */
-        case 'z': do_zap();         in_wait_nokey(); break;   /* zap a wand       */
-        case 'a': do_apply();       in_wait_nokey(); break;   /* apply a tool     */
-        case 'Z': do_cast();        in_wait_nokey(); break;   /* cast a spell     */
+        case ',': do_pickup();      turns++; acted = 1; key_wait_up(); break;
+        case 'w': do_wield();       turns++; acted = 1; key_wait_up(); break;
+        case 'W': do_wear();        turns++; acted = 1; key_wait_up(); break;
+        case 'P': do_puton();       key_wait_up(); break;   /* sets its own turn */
+        case 'T': do_takeoff();     key_wait_up(); break;   /* so does this one */
+        case 'q': do_quaff();       key_wait_up(); break;   /* set acted/turns */
+        case 'e': do_eat();         key_wait_up(); break;   /* themselves, so a */
+        case 'r': do_read();        key_wait_up(); break;   /* cancel costs none */
+        case 't': do_throw();       key_wait_up(); break;   /* throw a weapon   */
+        case 'z': do_zap();         key_wait_up(); break;   /* zap a wand       */
+        case 'a': do_apply();       key_wait_up(); break;   /* apply a tool     */
+        case 'Z': do_cast();        key_wait_up(); break;   /* cast a spell     */
         case 'i': show_inventory(); break;          /* viewing costs no turn */
         case '\\':                                  /* NetHack's key -- but no
                                                      * Spectrum key makes '\',
                                                      * so 'D' is the real one */
         case 'D': show_discoveries(); break;        /* what the looks mean   */
         case '?': show_help();      break;          /* full key-list screen; no turn */
-        case 'd': do_drop(); in_wait_nokey(); break; /* drop an item (sells in a shop) */
-        case 'E': do_engrave(); in_wait_nokey(); break;   /* Elbereth, finger or wand */
-        case 'p': do_pray(); in_wait_nokey(); break;  /* pray to your god */
-        case '#': do_sit();  in_wait_nokey(); break;  /* sit down (a throne!) */
+        case 'd': do_drop(); key_wait_up(); break; /* drop an item (sells in a shop) */
+        case 'E': do_engrave(); key_wait_up(); break;   /* Elbereth, finger or wand */
+        case 'p': do_pray(); key_wait_up(); break;  /* pray to your god */
+        case '#': do_sit();  key_wait_up(); break;  /* sit down (a throne!) */
 
         case 'S':                                   /* save game and quit to title */
             if (save_game()) {
@@ -105,37 +105,37 @@ start_game:
                 print_str(10, 10, "Game saved.", C_WHITE | C_BRIGHT);
                 print_str(5, 13, "Enter returns to title.", C_CYAN | C_BRIGHT);
 #endif
-                in_wait_nokey();
+                key_wait_up();
                 do { k = getkey(); } while (k != 13);
-                in_wait_nokey();
+                key_wait_up();
                 goto start_game;
             }
             msg("Save failed (SD writable?)");
-            in_wait_nokey();
+            key_wait_up();
             break;
 
-        case 's': do_search(); in_wait_nokey(); break;  /* search for nearby traps */
-        case 'K': do_kick(); in_wait_nokey(); break;   /* kick a locked door in */
+        case 's': do_search(); key_wait_up(); break;  /* search for nearby traps */
+        case 'K': do_kick(); key_wait_up(); break;   /* kick a locked door in */
         case 'R':                                   /* rest until healed or disturbed */
             resting = 1;
             msg("You settle down to rest.");
-            in_wait_nokey();    /* or the held 'R' stops the rest it just began */
+            key_wait_up();    /* or the held 'R' stops the rest it just began */
             break;
-        case ';': do_farlook(); in_wait_nokey(); break; /* look around the map */
+        case ';': do_farlook(); key_wait_up(); break; /* look around the map */
 
         /* wait a turn */
         case '.':
         case ' ': turns++; acted = 1; msg("You wait."); break;
 
         /* stairs: '>'/'<' or Enter for whichever you stand on */
-        case '>': go_down(); in_wait_nokey(); break;
-        case '<': go_up();   in_wait_nokey(); break;
+        case '>': go_down(); key_wait_up(); break;
+        case '<': go_up();   key_wait_up(); break;
         case 13:
             if (terrain(hero_x, hero_y) == '>' ||
                 terrain(hero_x, hero_y) == 'v')      go_down();
             else if (terrain(hero_x, hero_y) == '<') go_up();
             else msg("There are no stairs here.");
-            in_wait_nokey();
+            key_wait_up();
             break;
         default:  break;
         }
@@ -166,16 +166,16 @@ start_game:
             draw_status();
             draw_map();
             msg("A new adventure begins!");
-            in_wait_nokey();
+            key_wait_up();
         } else if (dead && life_saved()) {
             /* the amulet burned out instead: redraw and play on */
             draw_status();
             draw_map();
-            in_wait_nokey();
+            key_wait_up();
         } else if (dead) {
             sfx_die();
             msg("You die...");
-            in_wait_nokey();
+            key_wait_up();
             score_screen(0);
             new_game(1);
             tm_cls();
@@ -183,7 +183,7 @@ start_game:
             draw_status();
             draw_map();
             msg("You feel better.  New game!");
-            in_wait_nokey();
+            key_wait_up();
         }
 
         /* No tail in_pause: it returned AT ONCE while any key was down (the

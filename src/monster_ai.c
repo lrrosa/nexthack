@@ -377,10 +377,10 @@ static void peace_amble(uint8_t i)
  * sync with platform.c if the tilemap geometry changes.
  * SDCC rejects casts to a pointer-to-array type, so index the flat view as
  * dist[y*MAPW + x] (compute_dist_map works through the flat `d`). */
-#define dist ((uint8_t *)0x7400u)
+#define dist ((uint8_t *)MM_DIST)
 /* bfsq also lives in Bank 5 (right after dist), same rationale: pure per-turn
  * BFS scratch, never touched during esxDOS file I/O. */
-#define bfsq ((uint16_t *)0x7A90u)
+#define bfsq ((uint16_t *)MM_BFSQ)
 
 #ifndef __ZXNEXT
 /* Hand-written Z80 fill of the 1680-byte dist[] (puttile_asm.asm). Clearing the
@@ -439,8 +439,8 @@ static uint8_t fl_head, fl_tail, fl_want, fl_x, fl_y, fl_max;
 static void flood_run(void) __naked
 {
     __asm
-FL_DIST     equ 0x7400              ; dist[], as #defined above
-FL_BFSQ     equ 0x7a90              ; bfsq[]
+FL_DIST     equ MM_DIST             ; dist[], as #defined above
+FL_BFSQ     equ MM_BFSQ             ; bfsq[]
 FL_TARGET   equ 254                 ; TARGET
 FL_MAPW     equ 80
 FL_MAPH     equ 21

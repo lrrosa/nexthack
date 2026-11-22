@@ -82,9 +82,9 @@
  * variable, so the 48K ROM behind a RAM-expansion interface keeps it too. The
  * Next takes it under ZEsarUX (FRAMES ticks there, measured); where it does
  * not, FLAGS never changes and the direct read carries on alone. Nothing else
- * in the game reads the bit, and attract_demo clears it before it starts. */
-#define FLAGS       (*(volatile uint8_t *)23611)
-#define key_hit()   ((FLAGS & 0x20) || in_inkey())
+ * in the game reads the bit (key_latched, platform.h), and attract_demo
+ * clears it before it starts. */
+#define key_hit()   (key_latched() || key_poll())
 
 static uint8_t showings;    /* how many demos the title has run (1 B resident) */
 
@@ -103,11 +103,10 @@ typedef struct {
 #ifdef __ZXNEXT
 #define now(d)      ((d)->clk)
 #else
-#define FRAMES16    (*(volatile uint16_t *)23672)
 static uint16_t frames16(void)
 {
     uint16_t a;
-    do { a = FRAMES16; } while (a != FRAMES16);
+    do { a = frame_clock16; } while (a != frame_clock16);
     return a;
 }
 #define now(d)      frames16()
@@ -310,7 +309,7 @@ uint16_t attract_demo(void) __banked
     monster_reset_persistence();
     fov_reset();
     st_blind = 0;
-    FLAGS &= (uint8_t)~0x20;            /* forget presses from before the demo */
+    key_latch_clear();                  /* forget presses from before the demo */
 
     /* a new world each showing: machine noise stirred into the last one */
     first = world_seed;

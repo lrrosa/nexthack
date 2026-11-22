@@ -122,6 +122,51 @@
     "music":         { "code": "BANK_7", "const": "BANK_7", "why": "the AY title theme + its score tables; bank 7 has ~14 KB free" }
   },
 
+  "msx": {
+    "_doc": "MSX1 (64 KB RAM, ASCII16 MegaROM): bank 0 is the resident half, fixed at 0x4000-0x7FFF; banks 1.. page in at 0x8000-0xBFFF through the mapper at 0x7000 (z88dk's CODE_n/RODATA_n, ORG'd by its megarom.asm, so there is nothing to declare in a pragma file). The MegaROM has room for 255 banks, so this target has no wall: the 128K's packing is mirrored bank for bank, which keeps a module that fits there fitting here, and anything that outgrows it takes a fresh bank. RAM is not banked: BSS and DATA sit in page 3 (0xC000 up to HIMEM) and the 128K's Bank-5 buffers in page 0 (memmap.h).",
+    "_pool": ["CODE_1", "CODE_2", "CODE_3", "CODE_4", "CODE_5", "CODE_6", "CODE_7", "CODE_8"],
+    "_pool_doc": "CODE_n and RODATA_n are the two halves of MegaROM bank n -- one bank, two section names (banks.ps1 treats them as one). Bank n mirrors the 128K bank in its module's 'why': 1 = BANK_0, 2 = BANK_1, 3 = BANK_3, 4 = BANK_4, 5 = BANK_6, 6 = BANK_7; 7 and 8 hold the two SCREEN 2 images.",
+
+    "mainentry":     { "why": "resident: main() -- the CRT jumps straight to it, so it cannot be banked" },
+    "platform":      { "why": "resident: the text, messages, keyboard repeat and lz_expand, called from every bank" },
+    "platform_msx":  { "why": "resident: the MSX's own layer (platform_msx.c) -- the VDP cell writes, the keyboard matrix, the interrupt handler page 0 jumps to, the page-0 RAM switch. The handler and the slot switch must be resident: they run with any bank mapped" },
+    "rng":           { "why": "resident: rn2 is a hot leaf" },
+    "level":         { "why": "resident: terrain/walkable/tile_for are per-cell leaves" },
+    "monster":       { "why": "resident: monster_at/mon_find/mon_tile are per-cell leaves" },
+    "wizard":        { "why": "resident, as on the 128K (wizard.h's WIZ_ENTRY is __banked only on the Next)" },
+    "farlook":       { "why": "resident, as on the 128K (nexthack.h's FARLOOK_ENTRY is __banked only on the Next)" },
+
+    "item":          { "code": "CODE_1", "const": "RODATA_1", "why": "the 128K's BANK_0: item.c and its catalogue, alone" },
+
+    "levelgen":      { "code": "CODE_2", "why": "the 128K's BANK_1" },
+    "attract":       { "code": "CODE_2", "const": "RODATA_2", "why": "the 128K's BANK_1" },
+    "monster_spawn": { "code": "CODE_2", "const": "RODATA_2", "why": "the 128K's BANK_1" },
+    "sfx":           { "code": "CODE_2", "why": "the 128K's BANK_1. Silent on the MSX until its sound (the PSG) is written" },
+    "save":          { "code": "CODE_2", "const": "RODATA_2", "why": "the 128K's BANK_1" },
+
+    "nexthack":      { "code": "CODE_3", "const": "RODATA_3", "why": "the 128K's BANK_3: the game core, with classes and spells (colocated)" },
+    "classes":       { "code": "CODE_3", "const": "RODATA_3", "why": "shares nexthack.c's bank -- draw_status/show_help read its tables in place" },
+    "spells":        { "code": "CODE_3", "const": "RODATA_3", "why": "shares nexthack.c's bank like classes.c" },
+    "ascend":        { "code": "CODE_3", "const": "RODATA_3", "why": "the 128K's BANK_3" },
+
+    "item_wear":     { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
+    "feature":       { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
+    "throne":        { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
+    "secret":        { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
+
+    "nexthack_lvl":  { "code": "CODE_5", "const": "RODATA_5", "why": "the 128K's BANK_6" },
+    "levelfov":      { "code": "CODE_5", "why": "the 128K's BANK_6" },
+    "monster_ai":    { "code": "CODE_5", "const": "RODATA_5", "why": "the 128K's BANK_6" },
+
+    "item_use":      { "code": "CODE_6", "const": "RODATA_6", "why": "the 128K's BANK_7" },
+    "leveltmpl":     { "code": "CODE_6", "const": "RODATA_6", "why": "the 128K's BANK_7: the packed templates, read in place by load_template" },
+    "platform_init": { "code": "CODE_6", "const": "RODATA_6", "why": "the 128K's BANK_7: one-time setup, and udg_src/font_data read only here" },
+    "music":         { "code": "CODE_6", "const": "RODATA_6", "why": "the 128K's BANK_7: the title theme and its score" },
+
+    "title_sc2":     { "code": "CODE_7", "const": "RODATA_7", "why": "GENERATED (tools/png2sc2.py, from the 128K's SCR). The SCREEN 2 title, 12 KB raw, and the __banked show_title_scr that hands it to the resident sc2_show while this bank is mapped -- data and reader in one file, so no colocate group" },
+    "victory_sc2":   { "code": "CODE_8", "const": "RODATA_8", "why": "GENERATED. The victory screen, as title_sc2" }
+  },
+
   "colocate": [
     {
       "modules": ["nexthack", "classes", "spells"],

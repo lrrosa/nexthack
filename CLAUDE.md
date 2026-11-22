@@ -15,6 +15,20 @@ game logic; only the platform/render layer differs, selected at compile time by
 `#ifdef __ZXNEXT`. **A change is not done until it is verified on both** — most
 of the gotchas below are one target behaving differently from the other.
 
+**A third target is being ported: the MSX1** (`+msx`, `__MSX__`; 64 KB RAM, an
+ASCII16 MegaROM, `build-msx.ps1` → `nexthackmsx.rom`). The user chose it and
+its base on 2026-11-21; the prototypes that proved the banking, the page-0 RAM
+and the BDOS save are in `proto/msx`. It plays the **128K's** game: every
+`#else` of an `#ifdef __ZXNEXT` is its code too, drawn on SCREEN 2 cell by cell
+the way the 128K draws the ULA (`platform_msx.c`, see its header), so only the
+platform layer is its own -- an `#ifdef __MSX__` in a shared file marks a ZX
+assumption it does not share (the esxDOS, the ULA, the beeper, the AY's ports).
+Phase 2 (2026-11-22) boots it to the title, the attract demo and a game on nine
+emulated machines; still to come: the keyboard's regional layouts, the
+renderer's speed, the save through the BDOS, the sound, and a harness and a
+test on a real Expert. Until then the MSX build is not a release gate, but a
+change to shared code should still build there.
+
 **Project status & roadmap:** see `CHANGELOG.md` (one entry per release) and
 `git log --oneline` — each commit is one phase. **1.0.0 shipped 2026-07-31** and
 **2.0.0**, the Ascension (the Astral Plane and the Wizard of Yendor), on
@@ -43,6 +57,7 @@ run-zx128.bat        REM runs nexthack128.tap in ZEsarUX (128K; auto-loads the t
 .\build.ps1          # incremental + parallel Next build -> nexthack.nex (preferred)
 .\build.ps1 -Clean   # force a full rebuild
 .\build-zx128.ps1    # builds the ZX 128K target -> nexthack128.tap
+.\build-msx.ps1      # builds the MSX target -> nexthackmsx.rom (in progress)
 ```
 
 **Both targets run in ZEsarUX** (`..\ZEsarUX`, ZRCP on TCP :10000) -- CSpect and
@@ -50,6 +65,11 @@ the SD-image dance are gone. The 128K MUST be the **`.tap`**: appmake's `.sna`
 boots the resident title but crashes on the first banked call (it doesn't carry
 the code-banked RAM banks). ZEsarUX auto-mounts esxDOS onto the .nex's folder, so
 save/restore works with no SD image (the old `run-sd.bat`, now removed).
+**The MSX runs in openMSX**, headless, through the zrcp-verify skill's
+`openmsx.ps1` (`F:\jogos\emuladores\MSX\openmsx`; system ROMs for the real
+machines under `%TEMP%\nexthack-openmsx\share\systemroms`): it types keys or
+presses matrix positions, then dumps VRAM, memory and a `screen.png`. Give a
+machine with a disk drive ~14 s to reach the title -- its disk ROM boots first.
 
 The scripts set `ZCCCFG`/`PATH` (to `..\z88dk`), write each stale module's
 text-packed copy into `src/txt/<target>/` (`tools/txtpack.py encode-dir`, see
@@ -81,6 +101,7 @@ express the banking — and keeps its own single-file `build.bat foo.c` mode.
 
 ### Bank assignment lives in `banks.json`
 Which bank a module's **code** and **consts** go in is declared once per target
+(`next`, `zx128`, `msx` -- whose bank n is two sections, `CODE_n` and `RODATA_n`)
 in `banks.json` at the repo root, with the reason for each placement. `banks.ps1`
 turns it into zcc's `--codeseg`/`--constseg`, and both build scripts read it. The
 sources therefore carry **no `#pragma codeseg/constseg`** — an in-file pragma
@@ -399,7 +420,8 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | File | R/B | Responsibility |
 |------|-----|----------------|
 | `mainentry.c` | R | `main()` only: the turn loop / dispatcher (CRT entry — can't be banked) |
-| `platform.c/.h` | R | hot Next hardware: tilemap draw primitives, text/messages, keyboard, file I/O; `master`/`inkcol` palette tables |
+| `platform.c/.h` | R | hot Next hardware: tilemap draw primitives, text/messages, keyboard, file I/O; `master`/`inkcol` palette tables. The game reads keys only through `key_poll`/`key_wait_up`/`getkey*` and the ROM's clock and key latch only through `frame_clock*`/`key_latched` -- never `input.h` or a system-variable address, which a third machine would not have |
+| `memmap.h` | — | every address the game picked itself, one table per target (2026-11-21): the Bank-5 buffers (`MM_DIST`, `MM_INV`, ...; each module keeps its own typed view, `#define dist ((uint8_t *)MM_DIST)`) and the system variables it reads. Bare numbers, so inline asm uses them too; `bankmap.py` reads it. The MSX's block puts the 128K's buffers in page 0, each 0x5B00 lower, so every alignment holds |
 | `platform_init.c` | B | one-time setup: tilemap/font/tile/palette init (`tm_init`) + the `gfx[]` tile table (const-banked) |
 | `rng.c/.h` | R | xorshift16 PRNG + `world_seed` |
 | `level.c/.h` | R | terrain buffer + the per-cell leaves `terrain`/`walkable`/`tile_for`; `.h` declares the whole level interface |
@@ -427,6 +449,8 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `title_scr.c`, `victory_scr.c` | B | **128K only** — the generated SCR images (`tools/png2scr.py`), 6912 B each LZ-packed to ~4 and ~3 KB (1.8), banked consts |
 | `puttile_asm.asm` | R | **128K only** — the ULA cell blits in hand-written Z80 |
 | `esxdetect.asm` | R | **128K only** — probes for a DivMMC/esxDOS before a save is attempted |
+| `platform_msx.c` | R | **MSX only** — SCREEN 2 cell blits (the 128K's `puttile_asm.asm` through the VDP, and `dm_row` in C), the keyboard matrix, our own frame interrupt (JIFFY + the key latch), the page-0 RAM switch (`msx_boot`), and the file stubs until the BDOS save |
+| `title_sc2.c`, `victory_sc2.c` | B | **MSX only** — generated (`tools/png2sc2.py`) SCREEN 2 pictures: the 128K's SCRs cell for cell (`png2scr.to_scr`), each ZX attribute's ink and paper through `zx2tms` -- the user's choice over a conversion of the art itself, which tinted the stone pink (2026-11-22). 12 KB raw each, with the `__banked` `show_*_scr` that shows each from its own bank |
 | `banked_call.asm` | R | **128K only** — the vendored banking trampoline (the Next uses the SDK's) |
 | `nexthack.c/.h` | B | game-state globals (resident DATA) + rendering, turn step, screens; `.h` declares its `__banked` entry points for `mainentry.c` (and `save.c`'s and `farlook.c`'s) |
 | `save.c` | B | save & restore, split off it (2026-09-27): the file format, its length+sum trailer, the two-pass load and the prompt for a save that cannot be loaded |
@@ -1207,7 +1231,7 @@ The game **broke the 64 KB ceiling by code-banking**. Layout:
   (`BANK_0/1/3/4/6/7`), mapped in on demand by the z88dk `__banked` trampoline. They
   are **not** interchangeable free space: `banks.json` says which module goes where,
   and some are full while others are half empty. **Ask `bankmap.py`, never guess.**
-- **Bank 5** (`0x4000-0x7FFF`, always mapped): tilemap + tile defs, and its free tail
+- **Bank 5** (`0x4000-0x7FFF`, always mapped; every address below is in `src/memmap.h`): tilemap + tile defs, and its free tail
   holds the BFS scratch `dist[]`+`bfsq[]` (`0x7400-0x7C90`, data-banked out of
   resident) and, above it, the pick-axe's `dug_pool` (`0x7C90-0x7E11`, 1.6) --
   persistent and saved, unlike the scratch below it. `0x7E11-0x8000` (495 B) is

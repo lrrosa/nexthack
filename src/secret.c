@@ -36,6 +36,7 @@
 #include "rng.h"
 #include "item.h"         /* eff_luck */
 #include "nexthack.h"     /* door_hash */
+#include "memmap.h"       /* MM_SEEN, MM_RING */
 
 #define SEC_MAX 6
 static uint8_t sec_n, sec_x[SEC_MAX], sec_y[SEC_MAX];
@@ -48,10 +49,10 @@ static uint8_t sec_n, sec_x[SEC_MAX], sec_y[SEC_MAX];
  * keeps its ring as two page-aligned byte planes at 0x7400 and 0x7500 and
  * the labels at 0x7600, which end at 0x7C90 exactly. */
 #ifdef __ZXNEXT
-#define seen ((uint8_t *)0x7400u)
-#define ring ((uint16_t *)0x7A90u)
+#define seen ((uint8_t *)MM_SEEN)
+#define ring ((uint16_t *)MM_RING)
 #else
-#define seen ((uint8_t *)0x7600u)
+#define seen ((uint8_t *)MM_SEEN)
 #endif
 #define ON_WAY 255            /* seen[] mark of a cell on the kept way through */
 
@@ -128,8 +129,8 @@ static uint8_t  lw_left, lw_head;
 static uint8_t lw_run(void) __naked
 {
     __asm
-LW_SEEN     equ 0x7600              ; seen[], as #defined above
-LW_RING     equ 0x74                ; the ring: low bytes at 0x7400 + slot,
+LW_SEEN     equ MM_SEEN             ; seen[], as #defined above
+LW_RING     equ MM_LW_RING / 256    ; the ring: low bytes at 0x7400 + slot,
                                     ; high bytes at 0x7500 + slot
 
 ; One neighbour, at seen (HL) and lvl (IX+OFF): the C TRY.

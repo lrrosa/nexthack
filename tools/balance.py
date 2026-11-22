@@ -46,7 +46,7 @@ M16 = 0xFFFF
 
 
 class Rng(object):
-    """src/rng.c:40 rng_next / :48 rn2 -- bit-exact, 16-bit wrap included."""
+    """src/rng.c:41 rng_next / :49 rn2 -- bit-exact, 16-bit wrap included."""
 
     def __init__(self, seed=1):
         self.s = (seed & M16) or 0xACE1

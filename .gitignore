@@ -16,6 +16,13 @@
 /obj-zx128/
 /nexthack128
 
+# MSX (+msx) build artifacts
+/obj-msx/
+/nexthackmsx
+/nexthackmsx.rom
+/nexthackmsx_BSS.bin
+/nexthackmsx_DATA.bin
+
 # appmake generated loaders (.bat) — keep our own scripts
 *.bat
 !build.bat

@@ -68,7 +68,7 @@ if ($todo) {
     # compiles from its packed copy in src/txt/zx128/ -- a folder of its own,
     # so the Next build can pack its copies at the same time. The 128K build
     # needs python anyway (mktap128.py), so there is no unpacked fallback.
-    & python tools/txtpack.py encode-dir src/txt/zx128 @todo
+    & python tools/txtpack.py encode-dir src/txt/zx128 $todo   # not @todo: one stale module is a string, which splats a char per arg
     if ($LASTEXITCODE -ne 0) { throw "Build aborted: tools/txtpack.py could not pack the text." }
     $results = $todo | ForEach-Object -ThrottleLimit 8 -Parallel {
         $env:ZCCCFG = $using:zcccfg

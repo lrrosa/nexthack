@@ -16,8 +16,10 @@
  * BANKING: cold code, with the song tables const-banked alongside it (see
  * banks.json), so nothing outside this file may read them. */
 
+#ifndef __MSX__
 #include <z80.h>          /* z80_outp (newlib: _DEVELOPMENT/common/z80.h) */
-#include <input.h>        /* in_inkey */
+#endif
+#include "platform.h"     /* key_poll, frame_clock */
 #include <stdint.h>
 #include "music.h"
 
@@ -27,6 +29,28 @@
  * A15 low) -- true on a real 128K, on the Next, and on the RAM-expansion
  * interfaces we support. A machine with no AY simply swallows the writes and
  * the title plays in silence, which is the right way to degrade. */
+#ifdef __MSX__
+/* The MSX's PSG is the same chip at 1.79 MHz (a 1% sharper tune), selected
+ * on 0xA0 and written on 0xA1. Register 7's top bits are its two I/O ports,
+ * not sound: port A reads the joysticks and must stay an input (bit 6 = 0),
+ * port B drives their pins and must stay an output (bit 7 = 1) -- the MSX
+ * standard's rule, so the mixer writes below keep to it. Port I/O is asm, as
+ * everywhere on this target (platform_msx.c). */
+static uint8_t ay_r, ay_v;
+
+static void ay(uint8_t reg, uint8_t val)
+{
+    if (reg == 7) val = (uint8_t)((val & 0x3F) | 0x80);
+    ay_r = reg;
+    ay_v = val;
+    __asm
+    ld   a, (_ay_r)
+    out  (0xA0), a
+    ld   a, (_ay_v)
+    out  (0xA1), a
+    __endasm;
+}
+#else
 #define AY_SEL 0xFFFDu
 #define AY_DAT 0xBFFDu
 
@@ -35,6 +59,7 @@ static void ay(uint8_t reg, uint8_t val)
     z80_outp(AY_SEL, reg);
     z80_outp(AY_DAT, val);
 }
+#endif
 
 /* ---- notes ----
  * AY tone period = clock / (16 * freq), clock = 1773400 Hz on both targets.
@@ -279,7 +304,7 @@ void music_silence(void) __banked
  * the theme again from the top when it comes back.
  *
  * The title screen has always seeded the world from how long the player took
- * to press -- keeping that is why the inner wait spins on in_inkey() and stirs
+ * to press -- keeping that is why the inner wait spins on key_poll() and stirs
  * the counter every poll rather than sleeping: a 50 Hz loop alone would leave
  * only a few hundred distinguishable outcomes. */
 uint16_t music_title_wait(uint8_t plays) __banked
@@ -304,16 +329,16 @@ uint16_t music_title_wait(uint8_t plays) __banked
              * the poll loop IS the clock, calibrated like getkey_rpt's guard */
             uint16_t guard = 370;
             while (--guard) {
-                if (in_inkey()) { music_silence(); return s ? s : 1; }
+                if (key_poll()) { music_silence(); return s ? s : 1; }
                 s += 0x9E37u;
             }
         }
 #else
         {   /* the 128K keeps the ROM's IM1 handler, so FRAMES is a real 50 Hz */
-            volatile uint8_t *fr = (volatile uint8_t *)23672;
+            volatile uint8_t *fr = &frame_clock;
             uint8_t f = *fr;
             while (*fr == f) {
-                if (in_inkey()) { music_silence(); return s ? s : 1; }
+                if (key_poll()) { music_silence(); return s ? s : 1; }
                 s += 0x9E37u;
             }
         }

@@ -9,7 +9,7 @@
 # What it does NOT catch, and no CI here will: "the bank loaded garbage". That
 # is the failure this architecture actually produces, and proving the absence of
 # it needs ZEsarUX driven over ZRCP -- see .claude/skills/zrcp-verify. Building
-# the two targets would also fit here, but it needs a pinned z88dk nightly; that
+# the targets would also fit here, but it needs a pinned z88dk nightly; that
 # is a separate decision, not a free one.
 name: checks
 
@@ -69,6 +69,7 @@ jobs:
           python tools/txt2template.py
           python tools/png2layer2.py
           python tools/png2scr.py
+          python tools/png2sc2.py
           python tools/txt2font.py
           if ! git diff --exit-code -- src/; then
             echo "::error::a generated file in src/ is stale -- re-run its tool and commit the result"

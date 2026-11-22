@@ -22,6 +22,7 @@
 #define ITEM_INT_H
 
 #include <stdint.h>
+#include "memmap.h"       /* MM_INV */
 
 #define MAXINV 26      /* one per menu letter a..z (the hard cap) */
 
@@ -131,9 +132,9 @@ typedef struct {
  * end 0x5620, NextZXOS sysvars start at 0x5C00). INV_BYTES is its true size
  * for save/restore (sizeof of the pointer is wrong). */
 #ifndef __ZXNEXT
-#define inv ((obj_t *)0x7360u)
+#define inv ((obj_t *)MM_INV)
 #else
-#define inv ((obj_t *)0x5800u)
+#define inv ((obj_t *)MM_INV)
 #endif
 #define INV_BYTES (sizeof(obj_t) * MAXINV)
 extern uint8_t inv_count;

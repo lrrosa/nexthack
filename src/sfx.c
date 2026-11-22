@@ -10,7 +10,9 @@
  */
 
 #include "sfx.h"
+#ifndef __MSX__
 #include <sound.h>
+#endif
 #ifdef __ZXNEXT
 #include <arch/zxn.h>
 #endif
@@ -22,6 +24,12 @@
  * this module is free to move between banks; banks.json says where it is and
  * records why each target put it there. */
 
+#ifdef __MSX__
+/* No beeper: the MSX's effects belong on its PSG, which is the sound phase's
+ * work. Until then each sfx_* is silent, and the macro keeps the BEEPFX_*
+ * tables, which only z88dk's ZX libraries have, out of the link. */
+#define play(fx) ((void)0)
+#else
 static void play(void *fx)
 {
 #ifdef __ZXNEXT
@@ -32,6 +40,7 @@ static void play(void *fx)
     bit_beepfx_di(fx);           /* +zx is already at 3.5 MHz */
 #endif
 }
+#endif
 
 void sfx_hit(void)     __banked { play((void *)BEEPFX_HIT_1);   }
 void sfx_kill(void)    __banked { play((void *)BEEPFX_BOOM_2);  }

@@ -145,16 +145,20 @@ In order of preference:
    next best is the 128K's two SCRs (13.9 KB at ~50%, unpacking into the ULA
    screen they are copied to anyway). Code never qualifies.
 4. **data-bank an array into Bank 5** — only if `bankmap.py` shows a gap that
-   fits. SDCC rejects pointer-to-array casts, so use a flat `#define` and index
-   `pool[slot*STRIDE + i]`.
+   fits. Give it an `MM_` address in `src/memmap.h`, in each target's block
+   that has it, and a flat view where it is used (`#define pool ((uint8_t
+   *)MM_POOL)`; SDCC rejects pointer-to-array casts), indexed
+   `pool[slot*STRIDE + i]`. `bankmap.py` reads the address from memmap.h --
+   and the size from the constants, so add its row to `bank5_map` too.
 5. Shrinking `FOV_SLOTS` works but costs remembered levels **and bumps
    SAVE_VER** (the pool is in the save). Last resort — the format is frozen.
 
 ## When you change a Bank-5 tenant's size
 
 **Re-audit every Bank-5 `#define` against the new extents — run
-`bankmap.py`.** The tenants are hard-coded addresses in five different files
-and none of them move when a neighbour grows.
+`bankmap.py`.** The tenants are hand-picked addresses -- one table per target
+in `src/memmap.h` since 2026-11-21 -- and none of them move when a neighbour
+grows.
 
 This is not hypothetical: `FOV_SLOTS` 4→12 (0.10.0) grew `fov_pool` over
 `PREV_VIS` at `0x6C00`, and for two releases the renderer's repaint copy

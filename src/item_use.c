@@ -157,17 +157,17 @@ void do_quaff(void) __banked
     if (lvl[hero_y][hero_x] == CH_SINK) {   /* a sink (1.8): drink from it? */
         int k;
         msg("Drink from the sink? y/n");
-        in_wait_nokey();
+        key_wait_up();
         k = getkey();
-        in_wait_nokey();
+        key_wait_up();
         if (k == 'y' || k == 'Y') { quaff_sink(); return; }
     }
     if (lvl[hero_y][hero_x] == '{') {    /* standing on a fountain: drink it? */
         int k;
         msg("Drink from the fountain? y/n");
-        in_wait_nokey();
+        key_wait_up();
         k = getkey();
-        in_wait_nokey();
+        key_wait_up();
         if (k == 'y' || k == 'Y') { quaff_fountain(); return; }
         /* else fall through to drinking a carried potion */
     }
@@ -332,9 +332,9 @@ static void genocide(uint8_t cursed)
     char ch = 0;
     msg("Genocide what? (a letter)");
     for (tries = 0; tries < 3 && !ch; tries++) {
-        in_wait_nokey();
+        key_wait_up();
         k = getkey();
-        in_wait_nokey();
+        key_wait_up();
         if (k == MON_KEEPER || k == 'M' || k == WIZ_CH) {
             msg("That one is beyond your power.");
             return;
@@ -509,9 +509,9 @@ void do_read(void) __banked
 static int read_dir(int *dx, int *dy)
 {
     int k;
-    in_wait_nokey();
+    key_wait_up();
     k = getkey();
-    in_wait_nokey();
+    key_wait_up();
     *dx = 0; *dy = 0;
     switch (k) {
         case 'h': case  8: *dx = -1; break;
@@ -737,7 +737,7 @@ void do_throw(void) __banked
     if (worn && last) {                  /* don't disarm yourself by accident */
         int k;
         msg("Throw your wielded weapon?  y/n");
-        in_wait_nokey();
+        key_wait_up();
         k = getkey();
         if (k != 'y' && k != 'Y') { msg("Never mind."); return; }
     }
@@ -801,9 +801,9 @@ void do_engrave(void) __banked
         if (item_obj_cls(inv[i].otyp) == '/') {
             int k;
             msg("Engrave with a wand? y/n");
-            in_wait_nokey();
+            key_wait_up();
             k = getkey();
-            in_wait_nokey();
+            key_wait_up();
             if (k == 'y' || k == 'Y') {
                 s = select_item('/');
                 if (s < 0) { msg("Never mind."); return; }

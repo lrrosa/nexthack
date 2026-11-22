@@ -62,7 +62,7 @@ if ($todo) {
     # draws plain text as ever, so the game is the same, only the banks fuller.
     $cdir = 'src'
     if (Get-Command python -ErrorAction SilentlyContinue) {
-        & python tools/txtpack.py encode-dir src/txt/next @todo
+        & python tools/txtpack.py encode-dir src/txt/next $todo   # not @todo: one stale module is a string, which splats a char per arg
         if ($LASTEXITCODE -ne 0) { throw "Build aborted: tools/txtpack.py could not pack the text." }
         $cdir = 'src/txt/next'
     } else {

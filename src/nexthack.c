@@ -174,7 +174,7 @@ void draw_map(void) __banked
 }
 #else
 #define VIEW_EDGE   6
-#define VIEW_SHADOW ((uint8_t *)0x6000u)
+#define VIEW_SHADOW ((uint8_t *)MM_VIEW_SHADOW)
 /* the viewport's first map column. Not static: the farlook cursor (farlook.c,
  * another bank) keeps inside the viewport, and DATA is resident either way */
 uint8_t vx_origin;
@@ -194,8 +194,8 @@ static uint8_t  prev_mx[MAXMON], prev_my[MAXMON];
  * aligned: dm_row indexes it by OR-ing the char in). Its walls follow the
  * mines, so it is rebuilt when IN_MINES flips -- and on every forced redraw,
  * a few ms where the redraw costs ~100. */
-#define MON_MAP ((uint8_t *)0x7E18u)
-#define DM_CTAB ((uint8_t *)0x7F80u)
+#define MON_MAP ((uint8_t *)MM_MON_MAP)
+#define DM_CTAB ((uint8_t *)MM_DM_CTAB)
 static uint8_t ctab_mines = 255;            /* IN_MINES the table was built for */
 extern const uint8_t *dmr_lrow, *dmr_seen, *dmr_vis, *dmr_mon;  /* puttile_asm.asm */
 extern uint8_t *dmr_shad;
@@ -209,7 +209,7 @@ extern void dm_row(void);
  * (0x7280+210=0x7352). Synced
  * only when a path repaints by vis (mid/full), so it always mirrors the
  * screen. */
-#define PREV_VIS ((uint8_t *)0x7280u)
+#define PREV_VIS ((uint8_t *)MM_PREV_VIS)
 
 /* write one viewport cell ONLY if it differs from the shadow (write-once diff). */
 static void dm_paint(uint8_t mapx, uint8_t mapy, uint8_t vx, uint8_t t, uint8_t attr)
@@ -703,9 +703,9 @@ void show_help(void) __banked
         put_uint(x, 20, at_cha, C_GREEN | C_BRIGHT);
     }
     print_str(4, 21, "Press any key...",     C_WHITE | C_BRIGHT);
-    in_wait_nokey();
+    key_wait_up();
     getkey();
-    in_wait_nokey();
+    key_wait_up();
     map_dirty = 1;
     draw_help();            /* Next: redraw the row-24 pointer (no-op on 128K) */
     draw_status();
@@ -780,7 +780,7 @@ void draw_status(void) __banked
  * per cell in Bank 5 RAM, right after the map's VIEW_SHADOW (0x6000 + 21*32*2
  * = 0x6540), well below the BFS scratch at 0x7400. A normal turn then redraws
  * only the few digits that moved (T:, HP, gold) instead of all ~64 cells. */
-#define SSHADOW ((uint8_t *)0x6600u)
+#define SSHADOW ((uint8_t *)MM_SSHADOW)
 static uint8_t sd_force;                /* 1 = redraw every cell (see draw_status) */
 static uint16_t sd_dlvl, sd_gold;       /* what row 22 shows now */
 static uint8_t  sd_hp, sd_maxhp;
@@ -1254,7 +1254,7 @@ uint8_t rest_step(void) __banked
     if (!dig && php >= pmaxhp) { resting = 0; msg("You feel rested."); return 0; }
     if (hunger_state >= 2) { resting = 0; msg("You are too weak with hunger.");
                              return 0; }
-    if (in_inkey())        { resting = 0;
+    if (key_poll())        { resting = 0;
                              msg(dig ? "You stop digging." : "You stop resting.");
                              return 0; }
 
@@ -1509,9 +1509,9 @@ void score_screen(uint8_t victory) __banked
     if (cnt_prayers == 0) print_str(x, 12, "Atheist",          C_YELLOW | C_BRIGHT);
 
     print_str(2, 14, "Press Enter.", C_WHITE | C_BRIGHT);
-    in_wait_nokey();
+    key_wait_up();
     do { k = getkey(); } while (k != 13);
-    in_wait_nokey();
+    key_wait_up();
     map_dirty = 1;
 }
 
@@ -1575,7 +1575,7 @@ void title_screen(void) __banked
     s ^= (uint16_t)(((uint16_t)ZXN_READ_REG(0x1F) << 8) ^ ZXN_READ_REG(0x1E));
     world_seed = s ? s : 0xACE1u;
     rng_set(world_seed);
-    in_wait_nokey();
+    key_wait_up();
     hide_layer2();
 }
 
@@ -1587,9 +1587,9 @@ void victory_screen(void) __banked
 
     sfx_levelup();
     show_layer2(victory_pal, 19);
-    in_wait_nokey();
+    key_wait_up();
     do { k = getkey(); } while (k != 13);
-    in_wait_nokey();
+    key_wait_up();
     hide_layer2();
 }
 #else
@@ -1612,10 +1612,10 @@ void title_screen(void) __banked
         s = attract_demo();
         if (s) break;
     }
-    s ^= *(volatile uint16_t *)0x5C78u;   /* mix in the FRAMES counter */
+    s ^= frame_clock16;                   /* mix in the FRAMES counter */
     world_seed = s ? s : 0xACE1u;
     rng_set(world_seed);
-    in_wait_nokey();
+    key_wait_up();
     tm_cls();
 }
 
@@ -1627,9 +1627,9 @@ void victory_screen(void) __banked
 
     sfx_levelup();
     show_victory_scr();              /* the hand-drawn SCR win screen */
-    in_wait_nokey();
+    key_wait_up();
     do { k = getkey(); } while (k != 13);
-    in_wait_nokey();
+    key_wait_up();
     tm_cls();
 }
 #endif

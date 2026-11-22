@@ -161,15 +161,15 @@ stackable = [i for i, (c, nm) in enumerate(rows) if c in '!?%' or nm == 'dagger'
 mapw = bankmap.const('MAPW', ['level.h'])
 maph = bankmap.const('MAPH', ['level.h'])
 b5 = {
-    'inv': bankmap.addr('inv', 'item_int.h', zx_variant=(target == 'zx128')),
-    'dug_pool': bankmap.addr('dug_pool', 'levelfov.c'),
+    'inv': bankmap.mm('INV', target),
+    'dug_pool': bankmap.mm('DUG_POOL', target),
     'dug_max': bankmap.const('DUG_MAX', ['levelfov.c']),
     'fov_bytes': (mapw * maph + 7) // 8,
 }
 if target == 'zx128':
-    b5['fov_pool'] = bankmap.addr('fov_pool', 'levelfov.c')
-    b5['view_shadow'] = bankmap.addr('VIEW_SHADOW', 'nexthack.c')
-    b5['udg'] = bankmap.addr('udg_bitmap', 'platform.h')
+    b5['fov_pool'] = bankmap.mm('FOV_POOL', target)
+    b5['view_shadow'] = bankmap.mm('VIEW_SHADOW', target)
+    b5['udg'] = bankmap.mm('UDG_BITMAP', target)
 else:
     b5['fov_pool'] = S['fov_pool_buf']
 
