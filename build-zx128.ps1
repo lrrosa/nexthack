@@ -44,7 +44,7 @@ $fail = @()
 
 # Incremental: a module is stale if its .o is missing, older than its .c, or
 # older than ANY header / zpragma-zx128.inc (a shared-header change rebuilds all).
-$depTime = (Get-ChildItem src/*.h, zpragma-zx128.inc | Measure-Object LastWriteTime -Maximum).Maximum
+$depTime = (Get-ChildItem src/*.h, zpragma-zx128.inc, tools/txtpack.py | Measure-Object LastWriteTime -Maximum).Maximum
 function Stale($src, $o) {
     if ($Clean -or -not (Test-Path $o)) { return $true }
     $ot = (Get-Item $o).LastWriteTime
@@ -64,11 +64,17 @@ $csrcs | Where-Object { $_ -notin $todo } | ForEach-Object { "  --  $_.c (up to 
 if ($todo) {
     $zcccfg = $env:ZCCCFG; $zpath = $env:PATH
     $flags = @{}; $todo | ForEach-Object { $flags[$_] = $bank[$_].Flags }
+    # The text dictionary (tools/txtpack.py, as build.ps1 does): each module
+    # compiles from its packed copy in src/txt/zx128/ -- a folder of its own,
+    # so the Next build can pack its copies at the same time. The 128K build
+    # needs python anyway (mktap128.py), so there is no unpacked fallback.
+    & python tools/txtpack.py encode-dir src/txt/zx128 @todo
+    if ($LASTEXITCODE -ne 0) { throw "Build aborted: tools/txtpack.py could not pack the text." }
     $results = $todo | ForEach-Object -ThrottleLimit 8 -Parallel {
         $env:ZCCCFG = $using:zcccfg
         $env:PATH   = $using:zpath
         $o = "obj-zx128/$_.o"
-        $zargs = @($using:cflags) + ($using:flags)[$_] + @('-c', "src/$_.c", '-o', $o)
+        $zargs = @($using:cflags) + ($using:flags)[$_] + @('-Isrc', '-c', "src/txt/zx128/$_.c", '-o', $o)
         $log = & zcc $zargs 2>&1
         [pscustomobject]@{ Mod = $_; Code = $LASTEXITCODE; Log = ($log -join "`n"); Ok = (Test-Path $o) }
     }

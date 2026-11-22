@@ -27,8 +27,8 @@ Run it **before** starting, then again after the build.
 | Adding | Spends | Room today |
 |---|---|---|
 | Cold code, `__banked` entry points | a **code bank** | tens of KB in total, spread **very** unevenly — the tool names the roomy ones, and some sit under 1 KB |
-| `static` data, arrays | the **resident half** | **a KB or two** (2026-11-21: 2788 B Next, 1416 B 128K -- the 128K spent 1.7 KB of it on taking `farlook` out of BANK_6) |
-| **String literals** (`msg()`, screens) | the **resident half** — unless const-banked | the classic silent sink |
+| `static` data, arrays | the **resident half** | **a KB or two** (2026-11-21: 2411 B Next, 1248 B 128K -- the 128K spent 1.7 KB of it on taking `farlook` out of BANK_6, then both paid for the text dictionary: 377 / 168 B) |
+| **String literals** (`msg()`, screens) | the **resident half** — unless const-banked | the classic silent sink; since 2026-11-21 one written as a direct `msg("...")`/`print_str` argument is packed to about half by `tools/txtpack.py` (CLAUDE.md, The text dictionary), one in a table is not |
 | A Bank-5 array, tiles, the fov pool | the **Bank-5 map** | Next: **full**; 128K: a few small gaps |
 
 Banked code's `static` data and string literals stay **resident** regardless of
@@ -101,14 +101,14 @@ still free; add a
 
 | Bank | Holds |
 |---|---|
-| 0 | `item.c` + its catalogue, alone -- 196 B free (2026-11-21): 4.4 KB when the use-verbs left (2026-09-21), and every item since has spent it. No packing helps a module alone in its bank; new item types need a split with a receiving bank, or the string dictionary |
-| 1 | `levelgen`, `save`, `monster_spawn`, `attract`, `sfx` -- 608 B free (2026-11-21) |
+| 0 | `item.c` + its catalogue, alone -- 708 B free (2026-11-21): 4.4 KB when the use-verbs left (2026-09-21), every item since spent it down to 196 B, and the text dictionary gave 512 back. No module move helps a module alone in its bank; the next lever is packing the catalogue's names (they are a table, so not packed yet) |
+| 1 | `levelgen`, `save`, `monster_spawn`, `attract`, `sfx` -- 734 B free (2026-11-21, 608 before the text dictionary) |
 | 2 | **the resident half** (0x8000-0xBFFF, not pageable) |
-| 3 | `nexthack.c`, `classes`, `spells` — the indivisible group -- and `ascend`; 515 B free (2026-11-21): 1.7 KB when `farlook.c` left (2026-10-25), the third split after `nexthack_lvl` and `save` |
-| 4 | `scr` + the two SCRs (7.2 KB LZ-packed since 1.8, one unit), `feature`, `secret`, `throne`, `item_wear` -- 602 B free (2026-11-21) |
+| 3 | `nexthack.c`, `classes`, `spells` — the indivisible group -- and `ascend`; 1489 B free (2026-11-21, 515 before the text dictionary): 1.7 KB when `farlook.c` left (2026-10-25), the third split after `nexthack_lvl` and `save` |
+| 4 | `scr` + the two SCRs (7.2 KB LZ-packed since 1.8, one unit), `feature`, `secret`, `throne`, `item_wear` -- 1523 B free (2026-11-21, 602 before the text dictionary) |
 | 5 | **the data bank** (0x4000-0x7FFF, always mapped — see the tenant map) |
-| 6 | `monster_ai`, `levelfov`, `nexthack_lvl` — UNCONTENDED, kept for per-turn code; `nexthack_lvl` is cold but went here (2026-10-11) as the one destination that left nobody tight. `farlook` came (2026-10-25) and went again (2026-11-21, into the 128K's resident half, nexthack.h's `FARLOOK_ENTRY`) when this bank was down to 91 B -- 1837 B free, the room the AI grows into |
-| 7 | `platform_init`, `music`, `leveltmpl`, `item_use` — contended, so cold code only; `item_use` is the grower -- 257 B free (2026-11-21) |
+| 6 | `monster_ai`, `levelfov`, `nexthack_lvl` — UNCONTENDED, kept for per-turn code; `nexthack_lvl` is cold but went here (2026-10-11) as the one destination that left nobody tight. `farlook` came (2026-10-25) and went again (2026-11-21, into the 128K's resident half, nexthack.h's `FARLOOK_ENTRY`) when this bank was down to 91 B -- 2140 B free (1837 before the text dictionary), the room the AI grows into |
+| 7 | `platform_init`, `music`, `leveltmpl`, `item_use` — contended, so cold code only; `item_use` is the grower -- 1716 B free (2026-11-21, 257 before the text dictionary) |
 
 (That table goes stale every time a bank fills; `banks.json` is authoritative
 and `python tools/bankmap.py` prints what is actually left.)

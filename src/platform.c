@@ -138,18 +138,70 @@ void tm_cls(void)
 }
 #endif  /* __ZXNEXT */
 
-/* ---- text helpers (shared) ---- */
+/* ---- text helpers (shared) ----
+ *
+ * THE TEXT DICTIONARY (tools/txtpack.py). Every literal the source writes as
+ * a text argument of print_str, item.c's print_upto or the msg family is stored packed:
+ * a byte 0x80 | t stands for dictionary entry t, which may hold tokens itself
+ * (at most 3 deep). This is the one place they are expanded, cell by cell as
+ * they are drawn -- the screen is the destination, so the packing costs no
+ * buffer, only txt_dict.h's tables here. A plain string passes through as it
+ * always did (the font is 32..126), which is what keeps every other text --
+ * obj_desc's buffer, a name, a number -- safe to print here. Never hand this a
+ * byte >= 128 meant as a tile: the 128K's status line draws its '$' UDG
+ * through sd_str (nexthack.c), never through here, for that reason. */
+#include "txt_dict.h"
+
+/* The column print_str stops short of, for its next call only; 0 is the edge.
+ * item.c's print_upto sets it -- a global rather than a fifth argument, which
+ * cost every one of print_str's callers a push. */
+uint8_t print_lim;
+
+/* What print_str is drawing, kept in statics while it expands: SDCC reaches a
+ * static in one instruction and a stack local through IX in three, and the
+ * expansion recurses. The first version passed them down as arguments and
+ * came to 282 B of resident code. */
+static uint8_t tx_x, tx_y, tx_max, tx_coff, tx_len;
+
+/* entry t (the token's low 7 bits), found by stepping over the t entries
+ * before it -- each group's length is one more than the last's -- and its
+ * length left in tx_len. A step is an add, where skipping a group at a time
+ * took a 16-bit multiply per group: 31 B more, and no faster, since the short
+ * entries, the commonest, come first. */
+static const uint8_t *tx_entry(uint8_t t) __z88dk_fastcall
+{
+    const uint8_t *p = txt_dict;
+    const uint8_t *k = txt_cnt;
+    uint8_t len = TXT_MINLEN, n = *k;
+    t &= 0x7F;
+    for (;;) {
+        if (!n) { n = *++k; len++; continue; }      /* the next length's group */
+        if (!t) break;
+        p += len; t--; n--;
+    }
+    tx_len = len;
+    return p;
+}
+
+static void tx_ch(uint8_t c) __z88dk_fastcall
+{
+    if (c & 0x80) {
+        const uint8_t *p = tx_entry(c);
+        uint8_t n = tx_len;
+        do tx_ch(*p++); while (--n);
+    } else if (tx_x < tx_max) putcell(tx_x++, tx_y, c, tx_coff);
+}
 
 uint8_t print_str(uint8_t x, uint8_t y, const char *s, uint8_t coff)
 {
 #ifndef __ZXNEXT
     if (!y && *s) msg_clear = 0;
 #endif
-    while (*s && x < TM_W) {
-        putcell(x++, y, (uint8_t)*s, coff);
-        s++;
-    }
-    return x;
+    tx_x = x; tx_y = y; tx_coff = coff;
+    if (!(tx_max = print_lim)) tx_max = TM_W;
+    print_lim = 0;
+    while (*s && tx_x < tx_max) tx_ch((uint8_t)*s++);
+    return tx_x;
 }
 
 uint8_t put_uint(uint8_t x, uint8_t y, uint16_t v, uint8_t coff)

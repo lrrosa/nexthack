@@ -40,7 +40,7 @@ $bankFlags = @{}; $srcs | ForEach-Object { $bankFlags[$_] = $bank[$_].Flags }
 # are to one .c -> only that module recompiles.
 # The .seg stamp next to the .o records the bank flags it was built with, so
 # re-banking a module in banks.json rebuilds exactly that module.
-$depTime = (Get-ChildItem src/*.h, zpragma.inc, mmap.inc | Measure-Object LastWriteTime -Maximum).Maximum
+$depTime = (Get-ChildItem src/*.h, zpragma.inc, mmap.inc, tools/txtpack.py | Measure-Object LastWriteTime -Maximum).Maximum
 $todo = $srcs | Where-Object {
     $o = "src/$_.o"; $seg = "src/$_.seg"
     $Clean -or
@@ -55,10 +55,23 @@ $sw = [Diagnostics.Stopwatch]::StartNew()
 
 if ($todo) {
     "Compiling ($($todo.Count)): $($todo -join ', ')"
+    # The text dictionary (tools/txtpack.py): each module compiles from its
+    # packed copy in src/txt/next/, whose message literals are shorter and
+    # whose lines are where src/<mod>.c has them. -Isrc finds the headers from
+    # there. Without python the plain sources compile instead -- print_str
+    # draws plain text as ever, so the game is the same, only the banks fuller.
+    $cdir = 'src'
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        & python tools/txtpack.py encode-dir src/txt/next @todo
+        if ($LASTEXITCODE -ne 0) { throw "Build aborted: tools/txtpack.py could not pack the text." }
+        $cdir = 'src/txt/next'
+    } else {
+        "NOTE: python not found -- compiling the unpacked text (the banks fill faster)."
+    }
     $results = $todo | ForEach-Object -ThrottleLimit 8 -Parallel {
         $env:ZCCCFG = $using:zcccfg
         $env:PATH   = $using:zpath
-        $zargs = @($using:cflags) + ($using:bankFlags)[$_] + @('-c', "src/$_.c", '-o', "src/$_.o")
+        $zargs = @($using:cflags) + ($using:bankFlags)[$_] + @('-Isrc', '-c', "$($using:cdir)/$_.c", '-o', "src/$_.o")
         $log = & zcc $zargs 2>&1
         [pscustomobject]@{ Mod = $_; Code = $LASTEXITCODE; Log = ($log -join "`n") }
     }

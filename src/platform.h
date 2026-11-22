@@ -160,6 +160,8 @@ extern const uint8_t udg_ink[NTILES];
 #define T_RAT_R  195
 #endif
 uint8_t print_str(uint8_t x, uint8_t y, const char *s, uint8_t coff);
+                     /* it expands the packed literals of tools/txtpack.py */
+extern uint8_t print_lim;   /* the column the NEXT print_str stops short of; 0 = the edge */
 uint8_t put_uint(uint8_t x, uint8_t y, uint16_t v, uint8_t coff);
 void    clear_line(uint8_t y, uint8_t coff);
 void    tm_cls(void);

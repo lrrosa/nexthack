@@ -1380,8 +1380,8 @@ static uint8_t scare_touch(obj_t *o)
 static uint8_t print_upto(uint8_t x, uint8_t y, const char *s, uint8_t xmax,
                           uint8_t coff)
 {
-    while (*s && x < xmax) putcell(x++, y, (uint8_t)*s++, coff);
-    return x;
+    print_lim = xmax;                    /* for this one call */
+    return print_str(x, y, s, coff);     /* resident; it expands packed text */
 }
 
 static uint8_t udigits(uint16_t v)

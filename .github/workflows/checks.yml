@@ -43,6 +43,14 @@ jobs:
       - name: LZ round-trip
         run: python tools/lztmpl.py
 
+      # The text dictionary is frozen (tools/txt_dict.json), so a new message is
+      # packed with it as it is and never forces a retrain. What can rot is the
+      # header generated from it and a literal the frozen merges mangle: this
+      # checks both, and that each packed copy differs from its source in
+      # nothing but its literals and moves no line.
+      - name: text dictionary round-trip
+        run: python tools/txtpack.py check
+
       - name: bank placement search
         run: python tools/bankpack.py selftest
 

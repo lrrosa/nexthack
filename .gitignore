@@ -6,6 +6,9 @@
 *_CODE.bin
 *_BANK_*.bin
 
+# tools/txtpack.py's packed copies of the sources, one folder per target
+/src/txt/
+
 # ZX 128K (+zx) build artifacts
 *.zxo
 *.tap
