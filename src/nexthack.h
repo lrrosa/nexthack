@@ -42,8 +42,18 @@ uint8_t door_unlock(uint8_t x, uint8_t y) __banked;  /* 1 = it was locked, now o
 uint16_t door_hash(uint8_t x, uint8_t y) __banked;   /* a door's side hash: (h & 3) == 0
                                         * locked, (h & 7) == 2 secret -- never both */
 void do_kick(void)        __banked;   /* 'K': boot the locked door open   */
-void do_farlook(void)     __banked;   /* ';': inspect any visible/remembered cell */
-uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) __banked;
+
+/* farlook.c is RESIDENT on the 128K and banked on the Next (banks.json), as
+ * wizard.c is: the 128K's resident half had room while its BANK_6 -- the
+ * chase AI's uncontended bank -- was down to 91 B. FARLOOK_ENTRY is what its
+ * entry points are on each, so the two callers are written once for both. */
+#ifdef __ZXNEXT
+#define FARLOOK_ENTRY __banked
+#else
+#define FARLOOK_ENTRY
+#endif
+void do_farlook(void)     FARLOOK_ENTRY;   /* ';': inspect any visible/remembered cell */
+uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY;
                                       /* farlook.c: a cell picked on the map;
                                        * 1 = chosen, 0 = given up */
 void hero_teleport(void)  __banked;   /* every teleport of the hero comes here  */

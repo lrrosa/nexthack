@@ -27,7 +27,7 @@ Run it **before** starting, then again after the build.
 | Adding | Spends | Room today |
 |---|---|---|
 | Cold code, `__banked` entry points | a **code bank** | tens of KB in total, spread **very** unevenly — the tool names the roomy ones, and some sit under 1 KB |
-| `static` data, arrays | the **resident half** | **hundreds of bytes** (2026-09-03: 275 B Next, ~2.3 KB 128K) |
+| `static` data, arrays | the **resident half** | **a KB or two** (2026-11-21: 2788 B Next, 1416 B 128K -- the 128K spent 1.7 KB of it on taking `farlook` out of BANK_6) |
 | **String literals** (`msg()`, screens) | the **resident half** — unless const-banked | the classic silent sink |
 | A Bank-5 array, tiles, the fov pool | the **Bank-5 map** | Next: **full**; 128K: a few small gaps |
 
@@ -101,14 +101,14 @@ still free; add a
 
 | Bank | Holds |
 |---|---|
-| 0 | `item.c` + its catalogue -- 4.4 KB free since the use-verbs left (2026-09-21) |
-| 1 | `levelgen`, `monster_spawn`, `sfx` |
+| 0 | `item.c` + its catalogue, alone -- 196 B free (2026-11-21): 4.4 KB when the use-verbs left (2026-09-21), and every item since has spent it. No packing helps a module alone in its bank; new item types need a split with a receiving bank, or the string dictionary |
+| 1 | `levelgen`, `save`, `monster_spawn`, `attract`, `sfx` -- 608 B free (2026-11-21) |
 | 2 | **the resident half** (0x8000-0xBFFF, not pageable) |
-| 3 | `nexthack.c`, `classes`, `spells` — the indivisible group; 1.7 KB free since `farlook.c` left (2026-10-25), the third split after `nexthack_lvl` and `save` |
-| 4 | `scr` + the two SCRs — 2.5 KB free, but the group is 13.9 KB and cannot move |
+| 3 | `nexthack.c`, `classes`, `spells` — the indivisible group -- and `ascend`; 515 B free (2026-11-21): 1.7 KB when `farlook.c` left (2026-10-25), the third split after `nexthack_lvl` and `save` |
+| 4 | `scr` + the two SCRs (7.2 KB LZ-packed since 1.8, one unit), `feature`, `secret`, `throne`, `item_wear` -- 602 B free (2026-11-21) |
 | 5 | **the data bank** (0x4000-0x7FFF, always mapped — see the tenant map) |
-| 6 | `monster_ai`, `levelfov`, `nexthack_lvl`, `farlook` — UNCONTENDED, kept for per-turn code; `nexthack_lvl` is cold but went here (2026-10-11) as the one destination that left nobody tight, and `farlook` (2026-10-25) because no other bank had its 1.7 KB -- it left this one at 399 B, so move it out first when the AI grows |
-| 7 | `platform_init`, `music`, `leveltmpl`, `item_use` — contended, so cold code only; `item_use` is the grower |
+| 6 | `monster_ai`, `levelfov`, `nexthack_lvl` — UNCONTENDED, kept for per-turn code; `nexthack_lvl` is cold but went here (2026-10-11) as the one destination that left nobody tight. `farlook` came (2026-10-25) and went again (2026-11-21, into the 128K's resident half, nexthack.h's `FARLOOK_ENTRY`) when this bank was down to 91 B -- 1837 B free, the room the AI grows into |
+| 7 | `platform_init`, `music`, `leveltmpl`, `item_use` — contended, so cold code only; `item_use` is the grower -- 257 B free (2026-11-21) |
 
 (That table goes stale every time a bank fills; `banks.json` is authoritative
 and `python tools/bankmap.py` prints what is actually left.)

@@ -209,6 +209,22 @@ The 128K paid for it: BANK_6, the only bank with 1.7 KB to give, fell from
 back into BANK_3. Its six banks hold ~4.9 KB between them now, so the next
 split there has to find its room before it can be made.
 
+**And then into the resident half, on the 128K only (2026-11-21)**: 2.0 and
+its fixes left the 128K's six banks with 2265 B between them, none over
+610, and BANK_6 -- the uncontended bank the chase AI grows in -- at 91 B,
+while the resident half had 3154 B. The user chose to make room before the
+next features, so `farlook.c` went resident there as `wizard.c` had
+(`FARLOOK_ENTRY` in `nexthack.h`, `__banked` only on the Next): BANK_6 went
+to 1837 B free, the resident half to 1416 B, and the Next's `.nex` came out
+byte for byte what it was. It could, because every call it makes out is to
+resident code or to a `__banked` entry -- a plain call from it into a banked
+module's static helper would run whatever bank was mapped, so keep it that
+way. The resident half is now the smaller reserve on both machines (1416 B
+here, 2788 on the Next): the next room has to come from somewhere else. The
+measured candidate is a token dictionary for the string literals: 15.0 KB
+of them (both targets' branches) pack to 9.1 KB plus a 0.4 KB dictionary,
+about 1.3 KB of it in item.c's full BANK_0 -- the one lever that bank has.
+
 There are no automated *behaviour* tests, and CI does not add any. Verification is
 manual: build, then run in ZEsarUX and observe. The build agent **can** drive
 ZEsarUX itself over ZRCP (read memory, inject keys) to verify most behaviour; the
@@ -394,7 +410,7 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `nexthack.c/.h` | B | game-state globals (resident DATA) + rendering, turn step, screens; `.h` declares its `__banked` entry points for `mainentry.c` (and `save.c`'s and `farlook.c`'s) |
 | `save.c` | B | save & restore, split off it (2026-09-27): the file format, its length+sum trailer, the two-pass load and the prompt for a save that cannot be loaded |
 | `nexthack_lvl.c` | B | the cold level half split off it: `build_level`, the altar/fountain/pet/follower placement, and the stairs |
-| `farlook.c` | B | the map cursor, split off it (2026-10-25): `;` farlook (`look_at`) and `cursor_pick`, which teleport control (`hero_teleport`, still in `nexthack.c`) asks too |
+| `farlook.c` | R/B | the map cursor, split off it (2026-10-25): `;` farlook (`look_at`) and `cursor_pick`, which teleport control (`hero_teleport`, still in `nexthack.c`) asks too. **Resident on the 128K, banked on the Next** (2026-11-21) -- `FARLOOK_ENTRY` is `__banked` only there |
 | `ascend.c/.h` | B | the end of the game (2.0): the Astral Plane's map (generated `astral_data.h`, from `tools/astral.txt`), its priests, and `d` the Amulet on an altar -- the win |
 | `wizard.c/.h` | R/B | the Wizard of Yendor (2.0): his coming and going (`wiz_tick`, from `upkeep`), the theft (`wiz_steal`, his `ATK_AMU`) and his death (`wiz_died`, from `drop_held`). **Resident on the 128K, banked on the Next** -- `WIZ_ENTRY` is `__banked` only there |
 | `game.h` | — | shared player/run state (`extern`s defined in `nexthack.c`) |

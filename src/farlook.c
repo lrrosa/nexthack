@@ -19,7 +19,16 @@
  * reads of the renderer -- the 128K's vx_origin and the VIEW_SHADOW in Bank 5
  * -- is resident DATA either way. hero_teleport stays in nexthack.c, the one
  * door every teleport goes through, and reaches the cursor by a __banked
- * call. */
+ * call on the Next.
+ *
+ * RESIDENT ON THE 128K (2026-11-21). Its first home there, BANK_6, fell to
+ * 91 B, and BANK_6 is the uncontended bank the chase AI grows in. The same
+ * coupling-free cut lets it live anywhere, so on the 128K it went into the
+ * resident half, as wizard.c had: FARLOOK_ENTRY (nexthack.h) drops __banked
+ * there, and every call it makes out is to resident code or to a __banked
+ * entry (fov_seen/fov_visible, floor_item_desc_at, grave_say) -- keep it so:
+ * a plain call from here into a banked module's static helper would run
+ * whatever bank happened to be mapped. */
 
 #include "game.h"
 #include "platform.h"
@@ -122,7 +131,7 @@ static void look_at(uint8_t x, uint8_t y)
  * (it never scrolls, so a controlled teleport there reaches what is on
  * screen). Enter, '.' or ',' picks the cell and returns 1; any other key
  * gives up with 0. `look` narrates each step -- that is farlook. */
-uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) __banked
+uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY
 {
     uint8_t cx = (uint8_t)hero_x, cy = (uint8_t)hero_y;
     uint8_t x0, x1;
@@ -172,7 +181,7 @@ uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) __banked
     }
 }
 
-void do_farlook(void) __banked
+void do_farlook(void) FARLOOK_ENTRY
 {
     uint8_t x, y;
     msg("Look where? (moves; Enter ends)");
