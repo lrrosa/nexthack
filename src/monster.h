@@ -127,6 +127,7 @@ uint8_t summon_near(char type, uint8_t want) __banked;  /* up to want of type be
 
 /* ---- the title's attract demo (attract.c) -- never while a game runs ---- */
 void    dist_map_from(uint8_t x, uint8_t y) __banked; /* flood the chase field from x,y */
+void    dist_map_travel(uint8_t x, uint8_t y) __banked; /* the same, to the hero only ('_') */
 uint8_t dist_at(uint8_t x, uint8_t y) __banked;       /* steps to it; 255 = no route    */
 void    monsters_amble(void)        __banked;  /* the awake mill about, nobody fights */
 

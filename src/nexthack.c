@@ -670,6 +670,7 @@ void show_help(void) __banked
     print_str(2,  5, "Stairs: > < or Enter", C_CYAN | C_BRIGHT);
     print_str(2,  6, "s search . wait ; look", C_CYAN | C_BRIGHT);
     print_str(2,  7, "R rest  K kick  # sit",  C_CYAN | C_BRIGHT);
+    print_str(2,  8, "_ travel (< > stairs)",  C_CYAN | C_BRIGHT);
     print_str(2,  9, "a apply    , pick up", C_CYAN | C_BRIGHT);  /* not ',' over 'i' */
     print_str(2,  10, "i inventory  D found", C_CYAN | C_BRIGHT);
     print_str(2, 11, "w wield  W wear  T take off", C_CYAN | C_BRIGHT);
@@ -936,7 +937,8 @@ void hero_teleport(void) __banked
     if (ring_fx & RF_TCTRL) {
         ring_noticed(RF_TCTRL);         /* being asked gives the ring away */
         msg("Teleport where? (Enter picks)");
-        if (cursor_pick(0, &tx, &ty) && (tc = terrain(tx, ty), walkable(tc)) &&
+        tc = (char)cursor_pick(0, &tx, &ty);
+        if (CUR_PICKED(tc) && (tc = terrain(tx, ty), walkable(tc)) &&
             !IS_DOOR(tc) && monster_at(tx, ty) < 0) {
             hero_x = tx; hero_y = ty;
             map_dirty = 1;              /* +zx: recentre on the new spot */
@@ -1226,7 +1228,7 @@ uint8_t dig_start(uint8_t x, uint8_t y) __banked
 
 uint8_t rest_step(void) __banked
 {
-    uint8_t i, dig = (uint8_t)(resting == 2);
+    uint8_t i, dig = (uint8_t)(resting == 2), trav = (uint8_t)(resting == 3);
 
     if (dig && !dig_left) {
         resting = 0;
@@ -1251,11 +1253,12 @@ uint8_t rest_step(void) __banked
         place_pet();
         return 0;
     }
-    if (!dig && php >= pmaxhp) { resting = 0; msg("You feel rested."); return 0; }
+    if (!dig && !trav && php >= pmaxhp) { resting = 0; msg("You feel rested."); return 0; }
     if (hunger_state >= 2) { resting = 0; msg("You are too weak with hunger.");
                              return 0; }
     if (key_poll())        { resting = 0;
-                             msg(dig ? "You stop digging." : "You stop resting.");
+                             msg(dig ? "You stop digging." :
+                                 trav ? "You stop." : "You stop resting.");
                              return 0; }
 
     for (i = 0; i < mcount; i++) {
@@ -1271,6 +1274,7 @@ uint8_t rest_step(void) __banked
         msg2("You stop: ", mon_name(m_type[i]), " nearby!");
         return 0;
     }
+    if (trav) return travel_step();
     if (dig) dig_left--;           /* only a turn spent is work done */
     return 1;
 }

@@ -58,6 +58,7 @@
     "levelfov":      { "code": "PAGE_26_CODE", "why": "moved off PAGE_20 when bank 10 filled up as item.c grew" },
     "feature":       { "code": "PAGE_44_CODE", "const": "PAGE_44_CODE", "why": "the furniture (1.8): where sinks, thrones and graves stand, and what sinks and graves do. Cold; its literals go only to the resident msg/msg2/msg_more, and it reads item.c's catalogue only by value (item_int.h), so any bank with room will do -- bank 22, opened for it" },
     "throne":        { "code": "PAGE_44_CODE", "const": "PAGE_44_CODE", "why": "'#' and the throne's thirteen effects (1.8), split from feature.c for the 128K's sake. Cold, pointer-coupled to nothing" },
+    "travel":        { "code": "PAGE_44_CODE", "const": "PAGE_44_CODE", "why": "'_' travel (2026-12): the cursor's pick, then a step a turn down the chase field. Cold, and pointer-coupled to nothing (its literals go to the resident msg; every call out is resident or __banked), so it went where the room is, beside the other cold verbs" },
     "secret":        { "code": "PAGE_26_CODE", "const": "PAGE_26_CODE", "why": "the secret doors and passages (1.8): hidden once per level entry, sought by 's'. Cold, and pointer-coupled to nothing -- its flood uses the BFS scratch in Bank 5 by address and its literals stay in-bank -- so it went where there was room" },
 
     "item_use":      { "code": "PAGE_30_CODE", "const": "PAGE_30_CODE", "why": "the verbs that activate or consume an item (quaff/eat/read/throw/zap), split out of item.c when PAGE_28 fell to 163 B. None needs a pointer into item.c's catalogue -- see item_int.h -- so it can live anywhere; PAGE_30 had the room" },
@@ -115,6 +116,7 @@
     "monster_ai":    { "hot": true, "code": "BANK_6", "const": "BANK_6", "why": "the spare bank -- the pet AI outgrew BANK_1" },
     "feature":       { "code": "BANK_4", "const": "BANK_4", "why": "the furniture (1.8). Cold, values-only coupling (see the Next entry). The 128K had no bank with 3 KB to give until the title and victory SCRs beside it were LZ-packed (1.8, tools/png2scr.py), which freed 6.7 KB here" },
     "throne":        { "code": "BANK_4", "const": "BANK_4", "why": "'#' and the throne (1.8): its own module so the two halves can be placed apart if a bank fills. Cold, pointer-coupled to nothing; it joined feature.c in the room the packed SCRs left" },
+    "travel":        { "code": "BANK_7", "const": "BANK_7", "why": "'_' travel (2026-12): its own module because written into nexthack.c it cost BANK_3 -- the indivisible nexthack group's bank, with the traps and classes still to come -- over 800 B. Pointer-coupled to nothing, so it went where the tightest bank stays roomiest: BANK_4 would have kept 702 B, this one keeps ~900 and BANK_4 1523. Contended, but it runs a step a turn, and the turn's time is the flood's and the redraw's" },
     "secret":        { "code": "BANK_4", "const": "BANK_4", "why": "the secret doors and passages (1.8). Cold (level entry and 's'), pointer-coupled to nothing, so it took the room beside the SCR screens" },
     "leveltmpl":     { "code": "BANK_7", "const": "BANK_7", "why": "const holds the generated template grids, read in place by load_template(). Moved off BANK_6 (2026-08-31) to leave that uncontended bank to monster_ai alone: this module is read ONCE on entering a template level, so BANK_7's contended RAM costs it nothing, while the per-turn AI would feel it. Earlier it shared BANK_3 with nexthack.c; as that code grew the combined section silently overflowed 16 KB and the truncated template data crashed every template level -- mktap128.py now refuses an oversized bank" },
 
@@ -152,6 +154,7 @@
     "item_wear":     { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
     "feature":       { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
     "throne":        { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
+    "travel":        { "code": "CODE_4", "const": "RODATA_4", "why": "not the 128K's BANK_7 (the MSX's bank 6, ~1.4 KB free): bank 4 has ~7.8 KB, the 128K's SCRs being the MSX's banks 7 and 8" },
     "secret":        { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
 
     "nexthack_lvl":  { "code": "CODE_5", "const": "RODATA_5", "why": "the 128K's BANK_6" },

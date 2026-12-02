@@ -122,6 +122,7 @@ start_game:
             key_wait_up();    /* or the held 'R' stops the rest it just began */
             break;
         case ';': do_farlook(); key_wait_up(); break; /* look around the map */
+        case '_': travel_start(); key_wait_up(); break; /* walk there, turn by turn */
 
         /* wait a turn */
         case '.':
@@ -154,8 +155,9 @@ start_game:
          * the time we get here, so the interrupting turn still redraws. Skipping
          * the redraw in between is what makes resting fast enough to use -- the
          * Next redraws all 80x32 cells every turn, which held it to ~6 turns a
-         * second, i.e. four minutes to mend a deep hero. */
-        if (!resting) draw_map();
+         * second, i.e. four minutes to mend a deep hero. Travel (3) moves the
+         * hero, so it draws every step like a walk. */
+        if (!resting || resting == 3) draw_map();
 
         if (won) {
             victory_screen();

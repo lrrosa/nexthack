@@ -259,7 +259,13 @@ $s = 'G:\nethackNext\port\.claude\skills\zrcp-verify\openmsx.ps1'
 - After `-Seconds` of emulated time each `|`-step of `-Keys` is typed (openMSX
   `type`, which follows the machine's layout) or, as `@row,mask`, pressed at
   that matrix position (the same key on every layout: `@2,64` A, `@8,1` SPACE,
-  `@8,16` LEFT, `@7,128` RETURN), `-After` seconds apart; then `-Out` gets
+  `@8,16` LEFT, `@7,128` RETURN; `+` joins a chord: `@6,1+1,4` is SHIFT and
+  `-`, the game's `_` -- what a test on a non-international machine needs,
+  since `type` follows that machine's layout and the game's table does not
+  yet), or, as `=ADDR:v,v,...`, poked into the
+  CPU's view of memory (decimal values, the address decimal or `0x`; page 0
+  is the game's RAM, so `=6240:13,0,0,0,0,1` is a scroll of magic mapping in
+  the MSX's `inv[]`, `MM_INV`) -- `-After` seconds apart; then `-Out` gets
   `vram.bin`, `mem.bin` (the CPU's 64 KB as mapped, page 0 = the game's RAM),
   `state.txt` (pc, sp, the slot register, VDP R0-R7) and `screen.png`
   (`sc2shot.py`: what the VDP shows, read through its own registers).

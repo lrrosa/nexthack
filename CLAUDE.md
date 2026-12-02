@@ -441,6 +441,7 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `secret.c` | B | secret doors and corridors (1.8): hidden by side hash after `gen_level`, never cutting `<` off `>`; found by `s` |
 | `feature.c` | B | the furniture (1.8): where sinks, thrones and graves stand; drinking from, kicking and dropping rings down a sink; graves' epitaphs and digging one up |
 | `throne.c` | B | `#` (1.8): sitting, and NetHack's thirteen throne effects (no wish) |
+| `travel.c` | B | `_` travel (2026-12): a spot picked with the map cursor, or `<`/`>` for the seen stairs, then a step a turn down the chase field flooded from it (`dist_map_travel`) -- the rest loop's third occupation |
 | `item_int.h` | — | item.c's internals, shared only with the modules split off it (`item_use.c`, `item_wear.c`) and the furniture's: `obj_t`, `inv`, the `O_*` ids and `SL_*` slots, and the `__banked` value API |
 | `sfx.c/.h` | B | beeper sound effects |
 | `titlegfx0/1/2.c`, `victorygfx0/1/2.c` | B | the Layer 2 title / victory images (generated): 3×16 KB framebuffer thirds const-banked into banks 16/17/18 and 19/20/21 (see Title & victory screens) |
@@ -455,7 +456,7 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `nexthack.c/.h` | B | game-state globals (resident DATA) + rendering, turn step, screens; `.h` declares its `__banked` entry points for `mainentry.c` (and `save.c`'s and `farlook.c`'s) |
 | `save.c` | B | save & restore, split off it (2026-09-27): the file format, its length+sum trailer, the two-pass load and the prompt for a save that cannot be loaded |
 | `nexthack_lvl.c` | B | the cold level half split off it: `build_level`, the altar/fountain/pet/follower placement, and the stairs |
-| `farlook.c` | R/B | the map cursor, split off it (2026-10-25): `;` farlook (`look_at`) and `cursor_pick`, which teleport control (`hero_teleport`, still in `nexthack.c`) asks too. **Resident on the 128K, banked on the Next** (2026-11-21) -- `FARLOOK_ENTRY` is `__banked` only there |
+| `farlook.c` | R/B | the map cursor, split off it (2026-10-25): `;` farlook (`look_at`) and `cursor_pick`, which teleport control (`hero_teleport`, still in `nexthack.c`) and `_` travel ask too -- it returns the key that ended it (`CUR_PICKED`, `nexthack.h`). **Resident on the 128K, banked on the Next** (2026-11-21) -- `FARLOOK_ENTRY` is `__banked` only there |
 | `ascend.c/.h` | B | the end of the game (2.0): the Astral Plane's map (generated `astral_data.h`, from `tools/astral.txt`), its priests, and `d` the Amulet on an altar -- the win |
 | `wizard.c/.h` | R/B | the Wizard of Yendor (2.0): his coming and going (`wiz_tick`, from `upkeep`), the theft (`wiz_steal`, his `ATK_AMU`) and his death (`wiz_died`, from `drop_held`). **Resident on the 128K, banked on the Next** -- `WIZ_ENTRY` is `__banked` only there |
 | `game.h` | — | shared player/run state (`extern`s defined in `nexthack.c`) |
@@ -1216,6 +1217,19 @@ tilemap.
 - Movement: cursor keys **and** vi-keys (`hjkl`+`yubn`). Commands are NetHack-style
   single letters (`,` `i` `w` `W` `P` `T` `q` `e` `r` `S`, `>`/`<`/Enter for stairs). Uppercase
   is **not** folded to lowercase (so `w` wield vs `W` wear are distinct).
+- **Occupations** run through `rest_step` (`nexthack.c`), which `main()` calls
+  each iteration while `resting` is set: 1 `R` rest, 2 digging (`dig_left`), 3
+  `_` travel (`travel.c`, 2026-12). Each is stopped by a key, by hunger and by
+  a hostile coming into view, in that one place; travel then takes its turn as
+  a `try_move`, so every rule of a step is the walk's own, and `main()` redraws
+  on each of its turns where a rest or a dig draws only at the end. Its way is
+  the chase field flooded from the goal with the hero as the one reader
+  (`WHO_HERO`, bit 15 of `compute_dist_map`'s `who`, past every slot; no
+  `MAXDIST` horizon on the 128K) -- the true map's, so it may lead through a
+  corridor not yet seen; the goal must have been. It never steps onto a found
+  trap or into a monster it would strike, and a blow, confusion, sleep or a
+  step that lands elsewhere ends it. The 128K's dog refloods before it reads
+  the field, so travel's flood never misleads it.
 
 ### Sound (`sfx.c`)
 - Beeper effects via z88dk's `bit_beepfx`. The effects are cycle-timed for 3.5 MHz, so

@@ -64,7 +64,8 @@ local DOG    = string.byte("d")
 
 -- ---------------------------------------------------------------- keyboard
 local SYM = { [","] = "n", ["."] = "m", [";"] = "o", ['"'] = "p", ["<"] = "r", [">"] = "t",
-  [":"] = "z", ["?"] = "c", ["/"] = "v", ["*"] = "b", ["-"] = "j", ["+"] = "k", ["="] = "l" }
+  [":"] = "z", ["?"] = "c", ["/"] = "v", ["*"] = "b", ["-"] = "j", ["+"] = "k", ["="] = "l",
+  ["_"] = "0" }
 local keyfield = {}
 for _, port in pairs(m.ioport.ports) do
   for name, f in pairs(port.fields) do
@@ -110,6 +111,7 @@ local KEYS = {
   { 2, "w" }, { 2, "W" }, { 1, "P" }, { 1, "T" }, { 1, "p" }, { 1, "E" }, { 1, "K" }, { 1, "R" },
   { 1, ";" }, { 1, "D" }, { 1, "?" }, { 2, ">" }, { 1, "<" }, { 3, "\r" }, { 1, " " },
   { 6, "abcdefghijklmnopqrstuvwxyz" }, { 1, "S" }, { 1, "y" }, { 1, "n" },
+  { 2, "_" },   -- travel (2026-12): the cursor, then '<' '>' or a pick, walks it
 }
 local KW = 0
 for _, e in ipairs(KEYS) do KW = KW + e[1] end

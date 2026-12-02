@@ -84,7 +84,8 @@ extern uint8_t  door_open[MAXLVL + 1];
                             * remembering -- one byte a level, saved.        */
 extern uint8_t  resting;   /* 'R': the turn loop keeps passing turns without
                             * reading a key until rest_step() says stop.
-                            * Transient like a pose -- never saved.       */
+                            * 1 rest, 2 digging, 3 '_' travel (each turn a
+                            * step). Transient like a pose -- never saved. */
 
 /* equipment effects (set by item.c, used in combat and the status bar) */
 extern uint8_t  weapon_dmg;   /* extra melee damage from a wielded weapon */

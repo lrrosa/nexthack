@@ -37,6 +37,8 @@ uint8_t dig_start(uint8_t x, uint8_t y) __banked;   /* 'a' a pick-axe: rest_step
                                         * (x,y) -- the hero's cell is down; 1 = it
                                         * carries on an interrupted hole */
 uint8_t rest_step(void)   __banked;   /* 'R': 1 = spend another resting turn */
+void    travel_start(void) __banked;  /* '_': pick a spot (travel.c), then ...  */
+uint8_t travel_step(void) __banked;   /* ... rest_step walks a step a turn      */
 uint8_t door_locked(uint8_t x, uint8_t y) __banked;  /* a '+' that won't open */
 uint8_t door_unlock(uint8_t x, uint8_t y) __banked;  /* 1 = it was locked, now open */
 uint16_t door_hash(uint8_t x, uint8_t y) __banked;   /* a door's side hash: (h & 3) == 0
@@ -55,7 +57,8 @@ void do_kick(void)        __banked;   /* 'K': boot the locked door open   */
 void do_farlook(void)     FARLOOK_ENTRY;   /* ';': inspect any visible/remembered cell */
 uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY;
                                       /* farlook.c: a cell picked on the map;
-                                       * 1 = chosen, 0 = given up */
+                                       * returns the key that ended it */
+#define CUR_PICKED(k) ((k) == 13 || (k) == '.' || (k) == ',')  /* that key chose */
 void hero_teleport(void)  __banked;   /* every teleport of the hero comes here  */
 void traps_reset(void)    __banked;   /* clear the per-visit sprung-trap set */
 

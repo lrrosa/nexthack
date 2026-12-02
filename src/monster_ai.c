@@ -392,6 +392,9 @@ extern void dist_clear(uint8_t *p);
 #endif
 
 #define TARGET 254      /* a cell whose monster reads the field this turn */
+/* compute_dist_map's `who` names monster slots by bit; bit 15 is no slot
+ * (MAXMON is 10) and names the hero instead -- '_' travel's reader */
+#define WHO_HERO 0x8000u
 
 /* One neighbour of the cell being expanded: `off` (0..2) is its step from
  * the row base dq/lq, `poff` the same step in the packed (y << 8) | x queue
@@ -644,6 +647,10 @@ static void compute_dist_map(uint8_t sx, uint8_t sy, uint16_t who)
             uint8_t *c = &d[(uint16_t)m_y[i] * MAPW + m_x[i]];
             if (*c == UNREACH) { *c = TARGET; want++; }
         }
+    if (who & WHO_HERO) {               /* '_' travel: the hero reads it */
+        uint8_t *c = &d[(uint16_t)hero_y * MAPW + (uint8_t)hero_x];
+        if (*c == UNREACH) { *c = TARGET; want++; }
+    }
 
     /* queue entries are packed as (y << 8) | x to avoid div/mod on dequeue */
     d[(uint16_t)sy * MAPW + sx] = 0;
@@ -653,7 +660,8 @@ static void compute_dist_map(uint8_t sx, uint8_t sy, uint16_t who)
     /* The horizon: MAXDIST for the chase, but none when the dog alone reads
      * the field -- that flood stops at the dog anyway, and a dog left farther
      * back than MAXDIST would never find a way to you again. */
-    fl_max = (pet_idx >= 0 && who == (uint16_t)(1u << (uint8_t)pet_idx))
+    fl_max = ((who & WHO_HERO) ||
+              (pet_idx >= 0 && who == (uint16_t)(1u << (uint8_t)pet_idx)))
              ? 255 : MAXDIST;
     fl_head = (uint8_t)head; fl_tail = (uint8_t)tail; fl_want = want;
     flood_run();
@@ -1220,6 +1228,16 @@ void monsters_turn(void) __banked
  * hero within that reach. dist[] stays private to this file -- the demo
  * reads it by value. */
 void dist_map_from(uint8_t x, uint8_t y) __banked { compute_dist_map(x, y, 0); }
+
+/* ---- '_' travel (travel.c's travel_step) ----
+ * The same field again, flooded from where the hero is going, with the hero
+ * as its one reader: it stops the moment the hero's cell is labelled, so a
+ * near goal costs a near flood, and it has no MAXDIST horizon on the 128K --
+ * travel is how the 80-column map gets crossed there. Every closer layer is
+ * complete when it stops, so each of the hero's lower neighbours holds its
+ * true label (compute_dist_map). Reflooded every step: the chase overwrites
+ * the field each turn, and the way may close behind a monster. */
+void dist_map_travel(uint8_t x, uint8_t y) __banked { compute_dist_map(x, y, WHO_HERO); }
 
 uint8_t dist_at(uint8_t x, uint8_t y) __banked
 {

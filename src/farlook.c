@@ -129,8 +129,13 @@ static void look_at(uint8_t x, uint8_t y)
  * tilemap bytes in place; the 128K re-blits the cell from VIEW_SHADOW (which
  * always mirrors the screen) and keeps the cursor inside the current viewport
  * (it never scrolls, so a controlled teleport there reaches what is on
- * screen). Enter, '.' or ',' picks the cell and returns 1; any other key
- * gives up with 0. `look` narrates each step -- that is farlook. */
+ * screen). Any key but a move ends it, with the cursor's cell in *px/*py,
+ * and is returned: Enter, '.' or ',' picked the cell (CUR_PICKED,
+ * nexthack.h), anything else gave up -- except what a caller makes of it:
+ * '_' travel takes '<' and '>' for the stairs (travel.c). It returned only
+ * picked-or-not until 2026-12; the key is also the cheaper return, which
+ * matters here, in the 128K's resident half. `look` narrates each step --
+ * that is farlook. */
 uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY
 {
     uint8_t cx = (uint8_t)hero_x, cy = (uint8_t)hero_y;
@@ -175,7 +180,7 @@ uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY
             key_rpt_slow(0);
             key_wait_up();
             *px = cx; *py = cy;
-            return (uint8_t)(k == 13 || k == '.' || k == ',');
+            return (uint8_t)k;         /* CUR_PICKED(k): Enter, '.' or ',' */
         }
         if (look) look_at(cx, cy);
     }

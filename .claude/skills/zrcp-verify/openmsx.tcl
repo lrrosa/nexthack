@@ -4,7 +4,12 @@
 #   NH_SECS   emulated seconds before the first key (and before the dump)
 #   NH_KEYS   what to `type` after that, steps split on '|' (empty: none);
 #             a step @row,mask presses that matrix position instead (the
-#             same on every layout: @2,64 is A, @8,1 SPACE, @7,128 RETURN);
+#             same on every layout: @2,64 is A, @8,1 SPACE, @7,128 RETURN),
+#             and @row,mask+row,mask... presses a chord (@6,1+1,4: SHIFT -);
+#             a step =ADDR:V,V,... writes those bytes into the CPU's view
+#             (ADDR decimal or 0x hex, values decimal -- page 0 is the
+#             game's RAM once it runs), to stage a scene as zrcp.ps1's
+#             Set-Bytes does;
 #             NH_AFTER emulated seconds pass after each step, then the dump
 set out   $::env(NH_OUT)
 set secs  $::env(NH_SECS)
@@ -35,10 +40,17 @@ proc step {rest} {
     global after_secs
     if {[llength $rest] == 0} { dump; return }
     set k [lindex $rest 0]
-    if {[regexp {^@(\d+),(\d+)$} $k -> row mask]} {
-        # a matrix position, whatever the machine's layout: held 0.15 s
-        keymatrixdown $row $mask
-        after time 0.15 [list keymatrixup $row $mask]
+    if {[regexp {^@\d+,\d+(\+\d+,\d+)*$} $k]} {
+        # matrix positions, whatever the machine's layout, '+' a chord
+        # (@6,1+1,4 is SHIFT and '-', the game's '_'): held 0.15 s
+        foreach pos [split [string range $k 1 end] +] {
+            lassign [split $pos ,] row mask
+            keymatrixdown $row $mask
+            after time 0.15 [list keymatrixup $row $mask]
+        }
+    } elseif {[regexp {^=(0x[0-9A-Fa-f]+|\d+):([\d,]+)$} $k -> addr vals]} {
+        set a [expr {$addr}]
+        foreach v [split $vals ,] { debug write memory $a $v; incr a }
     } else {
         type $k
     }
