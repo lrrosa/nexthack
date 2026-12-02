@@ -100,6 +100,9 @@ static void at_gain(uint8_t k)
     if (++*a > *p) *p = *a;
 }
 
+/* the same, for the magic trap's Cha (trap.c): every gain goes through here */
+void item_at_gain(uint8_t k) __banked { at_gain(k); }
+
 /* A potion of gain ability: +1 to one attribute at random -- blessed, all
  * six -- capped at 18, with NetHack's lines. Cursed does nothing; a floor
  * potion is never cursed, but an altar can make one so, and bless one too

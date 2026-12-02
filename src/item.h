@@ -53,6 +53,7 @@ void item_spawn(uint8_t x, uint8_t y, char cls, uint8_t cursed) __banked;  /* a 
 void altar_sense(void) __banked;      /* an altar reveals carried items' BUC    */
 void ring_noticed(uint8_t rf) __banked; /* a worn ring gave itself away (RF_*)  */
 uint8_t pray_uncurse(uint8_t all) __banked; /* a prayer lifts curses (worn/all) */
+void    item_at_gain(uint8_t k) __banked;  /* +1 to attribute k (at_peak order), peak too */
 char item_hero_floor(void) __banked;  /* the terrain under the hero, under any item:
                                        * ask it "am I on an altar?", not terrain() */
 

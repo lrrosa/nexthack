@@ -261,6 +261,16 @@ targets' branches (save.c's prompts, item.c's screens) is counted twice --
 BANK_0 gained 512 B of the 711 it promised and BANK_1 126 of 279. Ask
 `bankmap.py` for the fact.
 
+**The room was then spent (2026-12)** on the additions the user chose: `_`
+travel (`travel.c`, 821 B, BANK_7 on the 128K) and the traps (`trap.c`,
+~1.45 KB with the five old effects moved out of `nexthack.c`). The traps
+went to the 128K's BANK_6 by `bankpack --free BANK_4` -- BANK_4 would have
+kept 86 B and BANK_3, which the classes need, 225 -- so BANK_6 holds 593 B
+for the chase AI now, not 2 KB. Both modules took nothing from the
+resident half on either Spectrum: a `char` product in `trap.c` had linked
+`__mulschar` there (15 B), so its sums are `int`. Watch for that one: a new
+library helper lands resident.
+
 There are no automated *behaviour* tests, and CI does not add any. Verification is
 manual: build, then run in ZEsarUX and observe. The build agent **can** drive
 ZEsarUX itself over ZRCP (read memory, inject keys) to verify most behaviour; the
@@ -441,6 +451,7 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `secret.c` | B | secret doors and corridors (1.8): hidden by side hash after `gen_level`, never cutting `<` off `>`; found by `s` |
 | `feature.c` | B | the furniture (1.8): where sinks, thrones and graves stand; drinking from, kicking and dropping rings down a sink; graves' epitaphs and digging one up |
 | `throne.c` | B | `#` (1.8): sitting, and NetHack's thirteen throne effects (no wish) |
+| `trap.c` | B | what a sprung trap does (`trap_spring`, 2026-12): the five old kinds and five of NetHack's more -- arrow, squeaky board, magic trap, level teleporter, fire. Which cell hides which kind stays `trap_type`'s (`nexthack.c`) |
 | `travel.c` | B | `_` travel (2026-12): a spot picked with the map cursor, or `<`/`>` for the seen stairs, then a step a turn down the chase field flooded from it (`dist_map_travel`) -- the rest loop's third occupation |
 | `item_int.h` | — | item.c's internals, shared only with the modules split off it (`item_use.c`, `item_wear.c`) and the furniture's: `obj_t`, `inv`, the `O_*` ids and `SL_*` slots, and the `__banked` value API |
 | `sfx.c/.h` | B | beeper sound effects |
@@ -786,6 +797,20 @@ tilemap.
   writer refuses `dlvl > MAXLVL`; keep that true of any new one), and it plays
   as Dlvl 50 (`eff_depth`). Never id 0: it means "free" in the fog, stash and
   dug pools. Any new way to change `dlvl` must land inside 1..55.
+- **Traps** (`trap_type` in `nexthack.c`, `trap_spring` in `trap.c`): a side
+  hash hides one in about 47 floor cells from Dlvl 2, never in a shop or on
+  the plane, and its kind is `(h >> 6) % NTRAP` over the `TT_*` list
+  (`nexthack.h`) -- **append-only**, since the order is part of every world.
+  NTRAP went from 5 to 10 in 2026-12, which moved every trap cell's kind once
+  (never a placement, never a save). Depth is kept by swapping kinds in
+  `trap_type`, as the bottom's trap door becomes a dart: a level teleporter
+  only from Dlvl 5 and never in the mines (an arrow there), fire only from
+  Dlvl 25 (a dart above). `maybe_trap` marks the cell, disarms it for the
+  visit and ends `_` travel before the effect runs. The level teleporter
+  lands in 1..dlvl+3 of the main shaft (the bottom sends you up 1-3), on a
+  random floor square with the dog, as NetHack's does -- and refuses a hero
+  carrying the Amulet, as NetHack's `level_tele` does, or it would cut the
+  climb short.
 - **The Astral Plane** (2.0, `ascend.c`): a special level -- `special_kind`
   answers `SP_ASTRAL` for id 55 before anything else, so the furniture, the
   secrets and the loot all skip it. No stairs (`up_x`/`dn_x` both name the

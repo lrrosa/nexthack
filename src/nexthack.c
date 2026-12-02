@@ -981,10 +981,10 @@ static void add_sprung(uint8_t x, uint8_t y)
 
 /* Deterministic per-cell trap: a side hash (never rn2, so level generation and
  * persistence stay in sync). From Dlvl 2 on, ~1/47 of floor cells hide one of
- * five traps; it springs the first time you step there. (Growing NTRAP only
- * remaps which trap a cell hides -- placement, saves and persistence are
- * untouched, since the type is derived, never stored.) */
-#define NTRAP 5
+ * the NTRAP kinds (TT_*, nexthack.h); it springs the first time you step
+ * there. (Growing NTRAP only remaps which trap a cell hides -- placement,
+ * saves and persistence are untouched, since the type is derived, never
+ * stored. It went from 5 to 10 in 2026-12.) */
 /* ---- locked doors ----
  * Which doors are locked is a PURE SIDE HASH, exactly like trap_type: no rn2,
  * so the deterministic generation stays byte-identical and the persistence bit
@@ -1113,46 +1113,14 @@ static int trap_type(uint8_t x, uint8_t y)
     t = (int)((h >> 6) % NTRAP);
     /* Where there is no level below (game.h AT_BOTTOM) a trap door becomes a
      * dart trap, as NetHack's mktrap swaps in a rock trap: the cell still
-     * hides a trap, it just cannot drop you out of the dungeon. */
-    if (t == 0 && AT_BOTTOM(dlvl)) t = 1;
+     * hides a trap, it just cannot drop you out of the dungeon. The same
+     * swap keeps NetHack's depths for the 2026-12 kinds: a level teleporter
+     * from Dlvl 5 and never in the mines (whose four levels are a branch of
+     * their own), and fire -- Gehennom's in NetHack -- from Dlvl 25. */
+    if (t == TT_DOOR && AT_BOTTOM(dlvl)) t = TT_DART;
+    if (t == TT_LEVTEL && (dlvl < 5 || IN_MINES(dlvl))) t = TT_ARROW;
+    if (t == TT_FIRE && eff_depth() < 25) t = TT_DART;
     return t;
-}
-
-static void spring_trap(int t, uint8_t x, uint8_t y)
-{
-    if (t == 0) {                       /* trap door: you drop to the next level */
-        msg("A trap door!  You fall.");
-        sfx_stairs();
-        dlvl++;
-        build_level();
-        hero_x = up_x; hero_y = up_y;
-        place_pet();                     /* the dog scrambles down after you */
-        return;
-    }
-    lvl[y][x] = '^';                     /* the trap is now sprung and visible */
-    add_sprung(x, y);                    /* ...and disarmed for this visit     */
-    if (t == 1) {                       /* dart */
-        uint8_t d = (uint8_t)(rn2(5) + 2);
-        msg("A dart hits you!");
-        sfx_hurt();
-        if (php <= d) { php = 0; dead = 1; }
-        else        php = (uint8_t)(php - d);
-    } else if (t == 2) {                /* sleeping gas */
-        if (intrinsics & INTR_SLEEP_RES) {
-            msg("A whiff of gas.  You yawn.");
-        } else {
-            msg("Sleeping gas!");
-            ADD_SAT8(st_sleep, rn2(4) + 3);
-        }
-    } else if (t == 3) {                /* teleport trap: whisked away (the
-                                         * runtime rn2 is safe, like the scroll) */
-        msg("A teleport trap!");
-        sfx_magic();
-        hero_teleport();
-    } else {                            /* rust trap: a gush from above */
-        msg("A gush of water hits you!");
-        corrode_worn('[');
-    }
 }
 
 /* Search the eight cells around the hero, revealing (but not disarming) any
@@ -1290,7 +1258,13 @@ static int maybe_trap(char dest, uint8_t nx, uint8_t ny)
     if ((dest != '.' && dest != '^') || is_sprung(nx, ny)) return 0;
     tt = trap_type(nx, ny);
     if (tt < 0) return 0;
-    spring_trap(tt, nx, ny);
+    if (tt != TT_DOOR) {                /* a trap door takes you with it */
+        lvl[ny][nx] = '^';               /* the trap is now sprung and visible */
+        add_sprung(nx, ny);              /* ...and disarmed for this visit     */
+    }
+    resting = 0;                         /* a trap ends '_' travel, as NetHack's
+                                          * nomul(0) ends a run */
+    trap_spring((uint8_t)tt);
     return 1;
 }
 

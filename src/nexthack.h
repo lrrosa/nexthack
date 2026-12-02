@@ -62,4 +62,12 @@ uint8_t cursor_pick(uint8_t look, uint8_t *px, uint8_t *py) FARLOOK_ENTRY;
 void hero_teleport(void)  __banked;   /* every teleport of the hero comes here  */
 void traps_reset(void)    __banked;   /* clear the per-visit sprung-trap set */
 
+/* The trap kinds. trap_type (nexthack.c) hashes one per trap cell -- `% NTRAP`
+ * of a side hash, so the order is part of every world: append, never insert
+ * -- and trap_spring (trap.c) fires it. The first five are 1.0's; the rest
+ * came 2026-12, which moved every trap cell's kind once (never a placement). */
+enum { TT_DOOR, TT_DART, TT_GAS, TT_TELE, TT_RUST,
+       TT_ARROW, TT_SQUEAK, TT_MAGIC, TT_LEVTEL, TT_FIRE, NTRAP };
+void trap_spring(uint8_t t) __banked; /* trap.c: what a sprung trap does */
+
 #endif /* NEXTHACK_H */

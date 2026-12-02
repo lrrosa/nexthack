@@ -30,7 +30,7 @@ if (-not (Test-Path $obj)) { New-Item -ItemType Directory $obj | Out-Null }
 
 # The 128K's modules, with the MSX's platform layer and SCREEN 2 images in
 # place of its ULA blits and SCRs. No .asm: the trampoline is the CRT's.
-$csrcs = 'mainentry','nexthack','attract','nexthack_lvl','save','farlook','ascend','wizard','platform','platform_msx','platform_init','rng','level','levelgen','levelfov','monster','monster_ai','monster_spawn','secret','feature','throne','travel','item','item_use','item_wear','sfx','music','leveltmpl','classes','spells','title_sc2','victory_sc2'
+$csrcs = 'mainentry','nexthack','attract','nexthack_lvl','save','farlook','ascend','wizard','platform','platform_msx','platform_init','rng','level','levelgen','levelfov','monster','monster_ai','monster_spawn','secret','feature','throne','travel','trap','item','item_use','item_wear','sfx','music','leveltmpl','classes','spells','title_sc2','victory_sc2'
 $cflags = @('+msx','-subtype=rom','-compiler=sdcc','-SO3','--max-allocs-per-node200000')
 
 . (Join-Path $root 'banks.ps1')
