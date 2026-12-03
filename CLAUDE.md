@@ -332,8 +332,8 @@ them: a Fast hero's free turn runs on a clock across fights (`hero.clock`, as
 the game's `turns` does -- counted per fight it almost never came round, and
 Fast was worth 0.5 points instead of 16), and a hurt hero with the healing book
 casts it between fights before drinking a potion. Wisdom 14 is a cliff for a
-healer-caster: it is the Pw-regen threshold, and the model's Pw arrives a whole
-point per fight (68% against 16% for the Priest at Wi 14 and 13).
+healer-caster: it is the Pw-regen threshold, 12 turns a point against 18 (the
+Priest wins 47% at Wi 14 and 17% at Wi 13, measured 2026-12-03).
 Since 2.0 the climb ends on the Astral Plane (`do_astral`): its field at the
 engage fraction, from the Amulet's pool at depth 50, then none, one or both of
 the wrong altars' priests, a third of the time each -- an altar shows its god
@@ -353,17 +353,28 @@ Samurai 64, Barbarian 60, Priest 47, Healer 16%); he kills 0.1-1.8% of runs
 himself. His first draft (90 HP and a bite of 8, back every few hundred
 turns) killed nearly every run.
 The 2026-12 two were set the same way, into NetHack's order: the Caveman
-~39% between the Wizard and the Rogue, the Archeologist ~22% above the
-Healer and the Tourist; the eight above did not move. Speed is what their
-sheets pay for -- with the Valkyrie's St 17 and Co 16 the Caveman, Fast
-from XL 7, won 97%. **Regeneration is floored per fight**, which is why Co
-16 is a cliff: `do_level` heals `(turns_per_level // n) // regen_period`
-after each fight, so from Dlvl 6 (33 turns a fight) Co 16 mends 2 HP
-there and Co 13 the same 1 as Co 12, where the game's turns give 2.4,
-1.9 and 1.7. Every class target above was set on that model; carried
-across fights instead (measured 2026-12-01, not adopted) every class wins
-far more -- the Tourist 64%, the Valkyrie 76% -- and the order changes.
-Pw is floored the same way (the Wisdom 14 cliff).
+between the Wizard and the Rogue, the Archeologist above the Healer and the
+Tourist. Speed is what their sheets pay for.
+**Since 2026-12-03 regeneration runs on the game's timers** (`Hero.tick`):
+`heal_timer` and `pw_timer` count every turn, walked or fought, across
+fights and levels, as `upkeep` does. Until then `do_level` mended
+`(turns_per_level // n) // regen_period` after each fight and dropped the
+rest -- the Fast clock's mistake again. From Dlvl 6 that kept 84% of a Co 16
+hero's regeneration, 51% of a Co 13-15 one's and 60% of the rest's: a
+cliff at Co 16 the game does not have, and **every figure above was
+measured on it**. Mended at 200 turns a level every class won 70-98%, so
+the default went to **100 turns a level** -- the value where the class
+order needed the fewest sheet changes (summed distance from the targets
+150 points, against 198 at 120 and 471 at 200; it is a calibration, not a
+measurement of play) -- and eight sheets moved to put NetHack's order back
+(`classes.c` says which): Samurai 67, Valkyrie 65, Barbarian 63, Priest 47,
+Wizard 44, Caveman 37, Rogue 35, Archeologist 24, Healer 17, Tourist 14%
+(5 seeds x 600 with the dog). Co 16 still counts (the Valkyrie at Co 15:
+48%), now as a period of 14 turns against 17, not as a cliff. Wanderers
+stay outside the model: added at the engage share (measured at 200 turns
+a level) they took every class under 15%, nearly all on the climb, where
+they come one turn in 25 -- but the model also leaves out wands, Elbereth,
+prayer and the rest on the hero's side.
 
 Subcommands: `tables curves duel gear rest gauntlet runs sweep report`
 (`--class`, `--depths`, `--turns`, `--engage`, `--pet`, `--csv`). `sweep` exists

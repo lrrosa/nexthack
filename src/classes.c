@@ -44,7 +44,7 @@ typedef struct {
 #define K_EQ      0x80
 #define K_NONE    0xFF
 
-/* Eight ways into the dungeon. The Valkyrie fights, the Wizard zaps, the
+/* Ten ways into the dungeon. The Valkyrie fights, the Wizard zaps, the
  * Rogue dodges, the Tourist haggles (and eats well). HP/Pw and the sheet
  * follow NetHack's flavour scaled to our numbers.
  *
@@ -55,36 +55,41 @@ typedef struct {
  * (item.c: obj_desc, inv_add), and the Healer carries the healing
  * spell, a potion, a wand of sleep, a scalpel and a full purse.
  *
- * Their sheets are balance.py's, against NetHack's order (the Healer down
- * with the Tourist): the healing book is what carries a Priest or a Healer,
- * so Wisdom 14 -- the Pw-regen threshold, upkeep() -- is worth a great deal,
- * and their bodies pay for it; Dexterity counts in steps of two (to-hit
- * reads Dx >> 1). Fast is worth to the Samurai what St 17 is to the
- * Valkyrie.
- *
  * And two more (2026-12), appended the same way, with NetHack's intrinsics:
  * the Archeologist is born Fast and stealthy and carries a pick-axe (`a`
  * digs, sideways or down), but fights with a dagger -- NetHack's bullwhip is
  * worse -- in a leather jacket; the Caveman has a Valkyrie's strength, a
  * club (our mace) and leather, and turns Fast at experience level 7 (gain_xp,
- * monster_ai.c), as NetHack's does. Their sheets are balance.py's too, set
- * to NetHack's order (the dog along, 5 x 600): the Caveman ~39% between the
- * Wizard and the Rogue, the Archeologist ~22% above the Healer and the
- * Tourist. Speed is what their bodies pay for: with the Valkyrie's St 17 and
- * Co 16 the Caveman won 97% (61% without his speed), and the Archeologist's
- * sheet wins nothing without his speed and stealth. */
+ * monster_ai.c), as NetHack's does.
+ *
+ * Every sheet is balance.py's, set to NetHack's order with the dog along
+ * (5 x 600, 2026-12-03): Samurai 67%, Valkyrie 65, Barbarian 63, Priest 47,
+ * Wizard 44, Caveman 37, Rogue 35, Archeologist 24, Healer 17, Tourist 14.
+ * The model's thresholds are the game's: Dexterity counts in steps of two
+ * (to-hit reads Dx >> 1), Strength at 14 and 17 (damage), Constitution at
+ * 13 and 16 (the regeneration period) and 14 (a hit point more a level),
+ * Wisdom at 14 (the Pw period, which is what carries a Priest or a Healer:
+ * Wi 13 would leave the Priest 17%). Speed is worth the most, and the
+ * Samurai, the Archeologist and the Caveman pay for theirs in the body.
+ * Until 2026-12-03 the model mended a hero by whole points per fight and
+ * dropped the rest, which cost a Co 13-15 body half its regeneration; when
+ * that was mended, the Valkyrie's and the Barbarian's Dexterity went up and
+ * the Wizard's with his Constitution, the Priest got two hit points, the
+ * Samurai's and the Archeologist's Constitution and the Caveman's Dexterity
+ * came down, and the Healer traded two points of Dexterity for one of
+ * Constitution. */
 static const class_t classes[NCLASS] = {
     /* name        St Dx Co In Wi Ch   hp pw  kit                                                  $   align intr */
-    { "Valkyrie", {17,12,16, 8,10, 8}, 16, 1, {K_LONGSW|K_EQ,  K_RINGML|K_EQ,  K_NONE, K_NONE},     0, 0, 0 },
-    { "Wizard",   { 8,11,10,16,14,10}, 10, 6, {K_DAGGER |K_EQ, K_BFORCE,       K_HEAL, K_NONE},     0, 1, 0 },
+    { "Valkyrie", {17,16,16, 8,10, 8}, 16, 1, {K_LONGSW|K_EQ,  K_RINGML|K_EQ,  K_NONE, K_NONE},     0, 0, 0 },
+    { "Wizard",   { 8,14,14,16,14,10}, 10, 6, {K_DAGGER |K_EQ, K_BFORCE,       K_HEAL, K_NONE},     0, 1, 0 },
     { "Rogue",    {11,16,12,10, 8, 8}, 12, 2, {K_DAGGER |K_EQ, K_LEATHER|K_EQ, K_NONE, K_NONE},    60, 2, INTR_STEALTH },
     { "Tourist",  {10,11,12,10, 8,14}, 12, 2, {K_FOOD,         K_FOOD,         K_HEAL, K_CAMERA}, 120, 1, 0 },
-    { "Samurai",  {16,16,15, 8,10, 8}, 14, 1, {K_LONGSW|K_EQ,  K_SPLINT|K_EQ,  K_NONE, K_NONE},     0, 0, INTR_FAST },
-    { "Barbarian",{16,12,16, 7, 8, 7}, 16, 1, {K_TWOHSW|K_EQ,  K_RINGML|K_EQ,  K_NONE, K_NONE},     0, 2, INTR_POISON_RES },
-    { "Priest",   {12, 8,13,10,14,12}, 11, 4, {K_MACE  |K_EQ,  K_LEATHER|K_EQ, K_BHEAL, K_HEAL},    0, 1, 0 },
-    { "Healer",   { 8,11,12,12,13,13}, 10, 4, {K_DAGGER|K_EQ,  K_HEAL,         K_BHEAL, K_WSLEEP}, 200, 1, INTR_POISON_RES },
-    { "Archeologist",{14,10,14,14,13,9}, 13, 2, {K_DAGGER|K_EQ, K_LEATHER|K_EQ, K_PICKAXE, K_FOOD}, 0, 0, INTR_FAST|INTR_STEALTH },
-    { "Caveman",  {17,10,14, 8, 8, 7}, 16, 1, {K_MACE  |K_EQ,  K_LEATHER|K_EQ, K_NONE, K_NONE},     0, 1, 0 },
+    { "Samurai",  {16,16,13, 8,10, 8}, 14, 1, {K_LONGSW|K_EQ,  K_SPLINT|K_EQ,  K_NONE, K_NONE},     0, 0, INTR_FAST },
+    { "Barbarian",{16,16,16, 7, 8, 7}, 16, 1, {K_TWOHSW|K_EQ,  K_RINGML|K_EQ,  K_NONE, K_NONE},     0, 2, INTR_POISON_RES },
+    { "Priest",   {12, 8,13,10,14,12}, 13, 4, {K_MACE  |K_EQ,  K_LEATHER|K_EQ, K_BHEAL, K_HEAL},    0, 1, 0 },
+    { "Healer",   { 8, 9,13,12,13,13}, 10, 4, {K_DAGGER|K_EQ,  K_HEAL,         K_BHEAL, K_WSLEEP}, 200, 1, INTR_POISON_RES },
+    { "Archeologist",{14,10,13,14,13,9}, 13, 2, {K_DAGGER|K_EQ, K_LEATHER|K_EQ, K_PICKAXE, K_FOOD}, 0, 0, INTR_FAST|INTR_STEALTH },
+    { "Caveman",  {17, 9,14, 8, 8, 7}, 16, 1, {K_MACE  |K_EQ,  K_LEATHER|K_EQ, K_NONE, K_NONE},     0, 1, 0 },
 };
 
 /* Ask who the player is (a full-screen menu at new-game time) and fill the

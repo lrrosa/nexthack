@@ -395,8 +395,9 @@ FORMULAS = [
      "gain = rn2(4) + 2 + (at_con >= 14), capped so pmaxhp <= 250",
      "level_gain(rng, con)"),
     ("regeneration", "src/nexthack.c:544",
-     "1 HP every 14/17/20 turns (Co>=16 / Co>=13 / else), halved by ring",
-     "regen_period(con, ring)"),
+     "1 HP every 14/17/20 turns (Co>=16 / Co>=13 / else), halved by ring;"
+     " heal_timer runs every turn, so a tick at full HP is lost",
+     "regen_period(con, ring); Hero.tick(turns) carries the timer"),
     ("wandering monster", "src/monster_spawn.c:291",
      "upkeep() rolls rn2(amu_taken ? 25 : 70) == 0 each turn; spawns awake (:325)",
      "WANDER_P / WANDER_P_AMULET"),
@@ -428,8 +429,9 @@ FORMULAS = [
      "Pw is spent first; the cast fails if rn2(20) >= at_int + xlvl",
      "cast_ok(rng, intel, xlvl)"),
     ("power regen", "src/nexthack.c:555",
-     "1 Pw every 8 turns for the Wizard, else 12 (Wi>=14) or 18",
-     "pw_period(wis, wizard)"),
+     "1 Pw every 8 turns for the Wizard, else 12 (Wi>=14) or 18;"
+     " pw_timer runs only while Pw is short",
+     "pw_period(wis, wizard); Hero.tick(turns) carries the timer"),
     ("waking", "src/monster_ai.c:312",
      "a sleeper next to you wakes at once -- with stealth, one turn in three",
      "fight(): asleep at the first blow only if stealthy, 2 in 3"),
@@ -583,6 +585,8 @@ class Hero(object):
         self.rogue = cls.idx == tables.PC_ROGUE
         self.fast = bool(cls.intr & tables.INTR_FAST)   # INTR_FAST (1.9): the Samurai
         self.clock = 0               # turns fought, for Fast's 1 in 4 (game: turns)
+        self.heal_timer = 0          # src/nexthack.c:547, across fights and levels
+        self.pw_timer = 0            # src/nexthack.c:555
         self.wizard = cls.idx == tables.PC_WIZARD
         self.caveman = cls.idx == tables.PC_CAVEMAN   # Fast from XL 7
         self.charges = 0             # the camera's (src/item.c give_item: 50)
@@ -672,6 +676,28 @@ class Hero(object):
                 self.maxpw += pwg
                 self.pw += pwg
 
+    def tick(self, turns=1):
+        """`turns` of upkeep()'s regeneration (src/nexthack.c:544-560), on
+        the game's own timers -- which run across fights and levels.  Until
+        2026-12-03 the run model mended (walk // regen_period) after each
+        fight and dropped the rest: from Dlvl 6 that kept 84% of a Co 16
+        hero's regeneration, 51% of a Co 13-15 one's and 60% of the rest's,
+        a cliff at Co 16 that the game does not have.  heal_timer counts
+        every turn, so a tick that falls at full HP is lost; pw_timer counts
+        only while Pw is short."""
+        p = regen_period(self.con)
+        tt = self.heal_timer + turns
+        self.hp = min(self.maxhp, self.hp + tt // p)
+        self.heal_timer = tt % p
+        if self.pw < self.maxpw:
+            q = pw_period(self.wis, self.wizard)
+            tt = self.pw_timer + turns
+            g = tt // q
+            if self.pw + g >= self.maxpw:
+                self.pw, self.pw_timer = self.maxpw, 0
+            else:
+                self.pw, self.pw_timer = self.pw + g, tt % q
+
     def bolt_ready(self):
         """cast force bolt rather than swing? Only when it is known, the Pw is
         there, and its expected harm beats the blade's -- the choice a caster
@@ -695,7 +721,7 @@ class Hero(object):
 # ---------------------------------------------------------------------------
 
 def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
-          regen=0, flee_below=0, steal=0, out=None):
+          regen=0, flee_below=0, steal=0, out=None, tick=False):
     """Melee a single monster to the death.  Returns (won, hp_lost, turns).
 
     The Wizard of Yendor's rules (2.0, src/wizard.c) are three knobs: he
@@ -705,7 +731,10 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
     says how it ended ("killed", "died", "fled", "stole") and his HP then.
 
     Order mirrors the turn loop (src/mainentry.c): the hero swings, then
-    monsters_turn() answers.  A sleeping monster cannot dodge (the sneak
+    monsters_turn() answers, and upkeep() between them mends the hero:
+    with `tick` (the run model) every turn of the fight runs Hero.tick.  The
+    per-fight tables (duel, curves, rest, gauntlet) leave it off, so their
+    HP lost is a fight's gross cost.  A sleeping monster cannot dodge (the sneak
     attack always lands, src/monster_ai.c:184) and does not answer until the
     blow wakes it (src/monster_ai.c:134 m_sleep = 0 on any hit).
 
@@ -736,11 +765,15 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
         hero.charges -= 1
         blind = rng.rn2(10) + 5         # src/item_use.c:671
         turns += 1
+        if tick:
+            hero.tick()
     if not asleep and hero.bolt_ready():
         mhp -= hero.cast_bolt(rng)      # one bolt while it crosses the room
         turns += 1
+        if tick:
+            hero.tick()
         if mhp <= 0:
-            return True, 0, turns
+            return True, start - hero.hp, turns
     while True:
         turns += 1
         if hero.bolt_ready():
@@ -753,6 +786,8 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
                 d *= 2                  # src/monster_ai.c art_slays: silver
             mhp -= d
         asleep = False                  # the swing wakes it either way
+        if tick:                        # src/mainentry.c: upkeep() after the act
+            hero.tick()
         if mhp <= 0:
             return True, start - hero.hp, turns
         if regen:                       # src/wizard.c wiz_tick
@@ -844,7 +879,7 @@ class RunOpts(object):
     """Every judgement call the model has to make is a named knob here, so the
     sensitivity of a conclusion to a guess can be measured instead of argued."""
 
-    def __init__(self, turns_per_level=200, engage=0.8, pet=False,
+    def __init__(self, turns_per_level=100, engage=0.8, pet=False,
                  pickup=True, quaff_at=0.35, ascend=True, twohand=False):
         self.turns_per_level = turns_per_level
         self.engage = engage          # fraction of the level's spawns fought
@@ -895,36 +930,39 @@ def do_level(rng, t, hero, depth, opts, log=None, wz=None):
     pool = t.pool(depth + t.CLIMB_POOL if opts.__dict__.get("amulet") else depth)
     if not pool:
         pool = t.pool(depth)
-    regen_each = pw_each = 0
-    if n:
-        regen_each = (opts.turns_per_level // n) // regen_period(hero.con)
-        pw_each = (opts.turns_per_level // n) // pw_period(hero.wis, hero.wizard)
+    tpl = opts.turns_per_level
     pet_dmg = 3 if opts.pet else 0        # the dog's mean bite, rn2(4)+2
 
-    for _ in range(n):
+    for i in range(n):
+        walk = walk_share(tpl, n, i)
         mt = pool[rng.rn2(len(pool))]
         if mt.ch == "e":                  # the floating eye never attacks
+            hero.tick(walk)               # ...but the walk to it still mends
             continue
-        won, lost, turns = fight(rng, hero, mt, depth, pet_dmg=pet_dmg)
-        if not recover(rng, t, hero, mt, depth, opts, regen_each, pw_each, log):
+        fight(rng, hero, mt, depth, pet_dmg=pet_dmg, tick=True)
+        if not recover(rng, t, hero, mt, depth, opts, walk, log):
             return False
     if wz is not None:
         return wiz_level(rng, t, hero, depth, opts, wz, pool, log)
     return True
 
 
-def recover(rng, t, hero, mt, depth, opts, regen_each, pw_each, log, xp=True):
-    """What follows a fight: the death check, the XP, the regeneration the
-    walk to the next one pays, a heal cast or a potion.  False if it killed.
-    No XP for a fight the monster walked away from (xp=False)."""
+def walk_share(tpl, n, i):
+    """the turns walked before fight i of n: the level's tpl, split whole"""
+    return tpl * (i + 1) // n - tpl * i // n
+
+
+def recover(rng, t, hero, mt, depth, opts, walk, log, xp=True):
+    """What follows a fight: the death check, the XP, the regeneration of the
+    `walk` turns to the next one, a heal cast or a potion.  False if it
+    killed.  No XP for a fight the monster walked away from (xp=False)."""
     if hero.hp <= 0:
         if log is not None:
             log.append((depth, mt.name, hero.maxhp, hero.armor_def))
         return False
     if xp:
         hero.gain_xp(rng, mt.xp)
-    hero.hp = min(hero.maxhp, hero.hp + regen_each)
-    hero.pw = min(hero.maxpw, hero.pw + pw_each)
+    hero.tick(walk)
     # src/spells.c:153 healing (1.9 model): a hurt caster with the book
     # spends the Pw before a potion -- the Pw comes back, a potion does not
     sp_heal = t.SP_HEAL
@@ -988,23 +1026,23 @@ def do_astral(rng, t, hero, opts, log=None, wz=None):
     priest = t.mon("M")
     wrong = rng.rn2(3)
     fights = n + wrong
-    regen_each = pw_each = 0
-    if fights:
-        regen_each = (opts.turns_per_level // fights) // regen_period(hero.con)
-        pw_each = (opts.turns_per_level // fights) // pw_period(hero.wis, hero.wizard)
+    tpl = opts.turns_per_level
     pet_dmg = 3 if opts.pet else 0
-    for _ in range(n):
+    for i in range(n):
+        walk = walk_share(tpl, fights, i)
         mt = pool[rng.rn2(len(pool))]
         if mt.ch == "e":
+            hero.tick(walk)
             continue
-        fight(rng, hero, mt, depth, pet_dmg=pet_dmg)
-        if not recover(rng, t, hero, mt, depth, opts, regen_each, pw_each, log):
+        fight(rng, hero, mt, depth, pet_dmg=pet_dmg, tick=True)
+        if not recover(rng, t, hero, mt, depth, opts, walk, log):
             return False
-    for _ in range(wrong):
+    for i in range(n, fights):
+        walk = walk_share(tpl, fights, i)
         asleep = hero.stealthy and rng.rn2(3) != 0
         fight(rng, hero, priest, depth, asleep=asleep, pet_dmg=pet_dmg,
-              mhp=priest.hp)
-        if not recover(rng, t, hero, priest, depth, opts, regen_each, pw_each, log):
+              mhp=priest.hp, tick=True)
+        if not recover(rng, t, hero, priest, depth, opts, walk, log):
             return False
     if wz is not None:                     # he follows you onto the plane
         return wiz_level(rng, t, hero, depth, opts, wz, pool, log)
@@ -1045,7 +1083,8 @@ def wiz_level(rng, t, hero, depth, opts, wz, pool, log=None):
     Amulet he waits on the up stairs, the way you must go, mending all the
     while, and fights to the death: the level is not over until he is dead.
     His bouts spend the level's turns but buy no regeneration -- the walking
-    they interrupt already paid for it (do_level's regen_each)."""
+    they interrupt already paid for it (do_level ticked the whole walk); the
+    fights with his summons are turns of their own, and mend."""
     wm = t.mon("Y")
     top = wm.hp
     pet_dmg = 3 if opts.pet else 0
@@ -1057,8 +1096,8 @@ def wiz_level(rng, t, hero, depth, opts, wz, pool, log=None):
             mt = pool[rng.rn2(len(pool))]
             if mt.ch == "e":
                 continue
-            fight(rng, hero, mt, depth, pet_dmg=pet_dmg)
-            if not recover(rng, t, hero, mt, depth, opts, 0, 0, log):
+            fight(rng, hero, mt, depth, pet_dmg=pet_dmg, tick=True)
+            if not recover(rng, t, hero, mt, depth, opts, 0, log):
                 return False
         return True
 
@@ -1068,7 +1107,7 @@ def wiz_level(rng, t, hero, depth, opts, wz, pool, log=None):
             _w, _l, turns = fight(rng, hero, wm, depth, pet_dmg=pet_dmg,
                                   mhp=hp, regen=1)
             WIZ_SEEN["stairs"] = WIZ_SEEN.get("stairs", 0) + 1
-            if not recover(rng, t, hero, wm, depth, opts, 0, 0, log):
+            if not recover(rng, t, hero, wm, depth, opts, 0, log):
                 return False
             wz.amu = wz.up = False
             wz.timer = wiz_timer(rng, t.WIZ_RISE_MIN, t.WIZ_RISE_RND)
@@ -1088,7 +1127,7 @@ def wiz_level(rng, t, hero, depth, opts, wz, pool, log=None):
                               out=out)
         how = out["how"]
         WIZ_SEEN[how] = WIZ_SEEN.get(how, 0) + 1
-        if not recover(rng, t, hero, wm, depth, opts, 0, 0, log,
+        if not recover(rng, t, hero, wm, depth, opts, 0, log,
                        xp=(how == "killed")):
             return False
         if not summons(turns):
@@ -1488,8 +1527,9 @@ absolute rate -- the assumptions are listed at the end.
         _write_csv(a.csv, "deaths.csv", ["class", "depth", "deaths"], csv_rows)
     print("""
   Model assumptions (each is a knob: --turns, --engage, --pet):
-    * %d turns walked per level, so regeneration between fights is about
-      %d turns, i.e. %.1f HP, at depth 8;
+    * %d turns walked per level (a guess: see 'sweep'), and every turn of
+      the walk and of the fights mends on the game's own timers -- at
+      depth 8, about %.1f HP between two fights for a Co 12 hero;
     * the hero never flees a fight it has started, and never rests ('R');
     * a sleeper is still asleep at the first blow only for a stealthy hero
       (the Rogue; two times in three), as in the game;
@@ -1503,7 +1543,7 @@ absolute rate -- the assumptions are listed at the end.
     * every level's weapon and armour is found and worn.
   The first and last bullets make this OPTIMISTIC about gear and
   PESSIMISTIC about tactics; the shape of the curve is the finding.""" %
-          (a.turns, a.turns // 8, (a.turns // 8) / float(regen_period(12))))
+          (a.turns, a.turns / 6.0 / regen_period(12)))
 
 
 def cmd_sweep(t, a):
@@ -1517,8 +1557,8 @@ guesses, the wall would be an artefact of the guessing.  It does not.
     cls = t.cls_by_name(a.cls) if a.cls else t.classes[0]
     n = max(120, a.trials_runs // 3)
     print("\n  %s, %d lives per cell, median death depth:\n" % (cls.name, n))
-    print("  %-28s %8s %8s %8s" % ("", "engage .5", "engage .8", "engage 1.0"))
-    print("  " + "-" * 56)
+    print("  %-28s %10s %10s %10s" % ("", "engage .5", "engage .8", "engage 1.0"))
+    print("  " + "-" * 60)
     for turns in (100, 200, 400, 800):
         for pet in (False, True):
             label = "%d turns/level%s" % (turns, ", with dog" if pet else "")
@@ -1527,19 +1567,21 @@ guesses, the wall would be an artefact of the guessing.  It does not.
                 opts = RunOpts(turns, eng, pet)
                 _o, deaths, _asc, _log = run_batch(t, cls, opts, n, seed=5)
                 alld = sorted([k for k, v in deaths.items() for _ in range(v)])
-                row += "%8s" % (pct(alld, 50) if alld else "survives")
+                row += "%10s" % (pct(alld, 50) if alld else "survives")
             print(row)
     print("""
-  Every cell has a wall; where it stands is another matter.  It slides from
-  about d32 (dive at 100 turns a level, fight everything, no dog) to d48 and
-  past the Amulet (800 turns a level, fight half, dog alive).  So the wall
-  itself is not an artefact of the guessing -- but its DEPTH is, and the
-  thing it is most sensitive to is turns per level, i.e. how much
-  regeneration the player collects by walking.  That is the lever 'R'
-  pulls, so a larger --turns reads as a hero who rests -- generously: the
-  run model sends no wandering monsters, so it books a rest's HP without
-  the fights the rest attracts, and below the depth where the rest table
-  says LOSES it gets even the sign wrong.""")
+  Where the hero dies hardly moves: in every cell with deaths the median
+  sits in the 40s, because since 2.0 most deaths come on the first floors
+  of the climb, where the Amulet's deeper pool begins ('runs' splits them
+  out).  What the guesses move is HOW MANY die, and the one they move most
+  is turns per level -- how much regeneration the walk buys.  Its default
+  (100) is not measured from play: it was set on 2026-12-03, when the
+  per-fight floor came out of the regeneration, where the ten classes'
+  sheets needed the fewest changes to keep NetHack's order.  It is also
+  the lever 'R' pulls, so a larger --turns reads as a hero who rests --
+  generously: the run model sends no wandering monsters, so it books a
+  rest's HP without the fights the rest attracts, and below the depth where
+  the rest table says LOSES it gets even the sign wrong.""")
 
 
 def cmd_gauntlet(t, a):
@@ -1621,8 +1663,8 @@ def main(argv=None):
     p.add_argument("--trials-runs", type=int, default=600,
                    help="simulated lives per class (default 600)")
     p.add_argument("--class", dest="cls", default=None)
-    p.add_argument("--turns", type=int, default=200,
-                   help="turns walked per level (default 200)")
+    p.add_argument("--turns", type=int, default=100,
+                   help="turns walked per level (default 100)")
     p.add_argument("--engage", type=float, default=0.8,
                    help="fraction of a level's spawns fought (default 0.8)")
     p.add_argument("--pet", action="store_true",
