@@ -37,6 +37,7 @@ local kb     = m.natkeyboard
 local scr
 for _, s in pairs(m.screens) do scr = s break end
 local T      = cfg.target
+local MSX    = T == "msx"                -- the 128K's game on SCREEN 2 (MAME's expert11)
 local S      = cfg.sym
 local TL     = cfg.tile
 local PAL2   = {}                      -- Next: monster tiles drawn from the second palette
@@ -58,6 +59,17 @@ local function s16(a) local v = r16(a); if v >= 0x8000 then v = v - 0x10000 end;
 local function w8(a, v) mem:write_u8(a, v & 0xFF) end
 local function w16(a, v) w8(a, v); w8(a + 1, v >> 8) end
 local function hx(v) return string.format("0x%X", v) end   -- "C" alone would be register C
+-- a return address into range r among the top n bytes of the stack, at EVERY
+-- byte offset: SDCC makes a one-byte local with `dec sp`, so SP may be odd
+-- and the words pushed before it lie at odd offsets from it
+local function stack_has(r, n)
+  local sp = cpu.state["SP"].value
+  for k = 0, n - 1 do
+    local w = r16(sp + k)
+    if w >= r[1] and w < r[2] then return true end
+  end
+  return false
+end
 local BANKM  = 0x5B5C     -- 128K: the paged bank, kept by banked_call.asm (and the ROM)
 local MAXMON = cfg.maxmon
 local DOG    = string.byte("d")
@@ -74,6 +86,24 @@ for _, port in pairs(m.ioport.ports) do
     elseif first and #first == 1 then keyfield[first] = f end
   end
 end
+-- MSX: the fuzzer presses the matrix position the game decodes
+-- (platform_msx.c keys[][], cfg.keymatrix: code -> row, bit, shift), whatever
+-- the emulated keyboard's layout: MAME's natural keyboard would type the
+-- Expert's Brazilian symbols, which the game's international table reads as
+-- other keys. MAME's :KEYn port is matrix row n, a field per bit.
+local mkey = {}
+if MSX then
+  for r = 0, 10 do
+    local port = m.ioport.ports[":KEY" .. r]
+    if port then
+      for name, f in pairs(port.fields) do
+        if name ~= "Keyboard" then
+          for b = 0, 7 do if f.mask == (1 << b) then mkey[r * 8 + b] = f end end
+        end
+      end
+    end
+  end
+end
 local chord = nil
 local trace, trace_n = {}, 0
 local function trace_key(k)
@@ -85,6 +115,11 @@ local function dump_state()
   local t = {}
   for i = math.max(1, trace_n - 39), trace_n do t[#t + 1] = trace[(i - 1) % 40 + 1] end
   L("  keys: " .. table.concat(t, " "))
+  -- the stack: a wait's callers (cursor_pick's return address is how check()
+  -- tells its wait from the main loop's)
+  local sp, w = cpu.state["SP"].value, {}
+  for k = 0, 47 do w[#w + 1] = string.format("%02X", r8(sp + k)) end     -- bytes: SP may be odd
+  L(string.format("  pc %04X sp %04X: %s", cpu.state["PC"].value, sp, table.concat(w, " ")))
   for y = 0, 20 do
     local row = {}
     for x = 0, 79 do row[#row + 1] = string.char(r8(S.lvl + y * 80 + x)) end
@@ -95,6 +130,15 @@ local last_key_t = 0
 local function send(k)
   trace_key(k)
   last_key_t = m.time:as_double()
+  if MSX then
+    local e = cfg.keymatrix[k:byte()]
+    local f = e and mkey[e[1] * 8 + e[2]]
+    if not f then L(string.format("no MSX key for %q", k)) return end
+    f:set_value(1)
+    chord = { f, left = 5 }
+    if e[3] == 1 then mkey[6 * 8]:set_value(1); chord[2] = mkey[6 * 8] end   -- SHIFT
+    return
+  end
   local base = SYM[k] and keyfield[SYM[k]]
   if base and keyfield.sym then
     keyfield.sym:set_value(1); base:set_value(1)
@@ -255,6 +299,36 @@ local function shopwall(g, t, x, y)
 end
 local function montile(tc) return cfg.mon[string.char(tc)] or 0 end
 
+-- does the screen show tile st with attribute sa at viewport cell (sc, y)?
+-- The 128K: the ULA's bitmap and attribute. The MSX: SCREEN 2, its name table
+-- the identity (platform_msx.c), so the cell's 8 pattern bytes are at
+-- row*256 + sc*8 and its colour bytes 0x2000 above, all 8 the attribute's
+-- attr_col byte (cell_out).
+local vram = MSX and m.devices[":tms9928a"].spaces["vram"] or nil
+local function cell_rows(sc, y)          -- the cell's 8 pattern bytes, top first
+  local row, t = y + 1, {}
+  if MSX then
+    local va = row * 256 + sc * 8
+    for r = 0, 7 do t[r] = vram:read_u8(va + r) end
+  else
+    local bb = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + sc
+    for r = 0, 7 do t[r] = r8(bb + r * 256) end
+  end
+  return t
+end
+local function cell_shows(sc, y, st, sa)
+  local row = y + 1
+  if MSX then
+    local col, va = r8(cfg.attr_col + (sa & 0x7F)), row * 256 + sc * 8
+    for r = 0, 7 do if vram:read_u8(0x2000 + va + r) ~= col then return false end end
+  elseif r8(0x5800 + ((row >> 3) << 8) + ((row & 7) << 5) + sc) ~= sa then
+    return false
+  end
+  local px, gl = cell_rows(sc, y), cfg.udg + (st - 128) * 8
+  for r = 0, 7 do if px[r] ~= r8(gl + r) then return false end end
+  return true
+end
+
 local last_oracle = ""
 local function oracle128(g)
   local vx = r8(S.vx_origin)
@@ -294,19 +368,10 @@ local function oracle128(g)
           string.char(r8(S.lvl + idx)), et, ea, st, sa)
       end
       -- the screen must show what the shadow says
-      local row = y + 1
-      local lo = ((row & 7) << 5) + sc
-      local ab = 0x5800 + ((row >> 3) << 8) + lo
-      local bb = 0x4000 + ((row & 0x18) << 8) + lo
-      local ok = r8(ab) == sa
-      if ok then
-        local gl = cfg.udg + (st - 128) * 8
-        for r = 0, 7 do if r8(bb + r * 256) ~= r8(gl + r) then ok = false break end end
-      end
-      if not ok then
+      if not cell_shows(sc, y, st, sa) then
         -- the farlook / teleport-control cursor: the font's X over the cell
-        local isx = true
-        for r = 0, 7 do if r8(bb + r * 256) ~= r8(cfg.font_base + 88 * 8 + r) then isx = false break end end
+        local isx, px = true, cell_rows(sc, y)
+        for r = 0, 7 do if px[r] ~= r8(cfg.font_base + 88 * 8 + r) then isx = false break end end
         if not isx then badscr[#badscr + 1] = string.format("(%d,%d)", x, y) end
       end
     end
@@ -646,22 +711,31 @@ local function check()
   -- getkey_rpt also waits under the farlook / teleport-control cursor
   -- (cursor_pick), mid-turn and before the turn's redraw: no oracle there.
   -- The PC cannot tell the two waits apart; a return address into
-  -- cursor_pick among the top stack words can.
-  local sp = cpu.state["SP"].value
-  for k = 0, 30, 2 do
-    local w = r16(sp + k)
-    if w >= cfg.cursor[1] and w < cfg.cursor[2] then cursor_skips = cursor_skips + 1; return end
-  end
-  if T == "zx128" then oracle128(g) else oracle_next(g) end
+  -- cursor_pick among the top stack words can (stack_has: stepping by two
+  -- from an odd SP missed every one -- on 2026-12-03 the 128K's teleport
+  -- control read as four renderer violations in one scan). The MSX's wait
+  -- is usually down in msx_inkey/kb_row, two calls deeper.
+  if stack_has(cfg.cursor, MSX and 48 or 32) then cursor_skips = cursor_skips + 1; return end
+  if T == "next" then oracle_next(g) else oracle128(g) end
 end
 
 -- ---------------------------------------------------------------- watchpoints
 local function arm()
   dbg.execution_state = "run"
-  local bank = (T == "zx128") and (",b@" .. hx(BANKM)) or ",0"
+  local bank = (T == "zx128") and (",b@" .. hx(BANKM)) or MSX and (",b@" .. hx(S.current_bank)) or ",0"
+  if MSX then
+    -- the stack is the BIOS's, under HIMEM: its reserve is the 512 B under
+    -- where the game found it, read now (the game is a call or two deep)
+    local sp = cpu.state["SP"].value
+    cfg.sp_init, cfg.stack_floor = sp, (sp & 0xFF00) - 0x200
+    cfg.temp_top = r16(S.tempsp)          -- not inside a banked call: the main loop is resident
+    cfg.guard[#cfg.guard + 1] = { cfg.bss_end, cfg.stack_floor, "under-stack-reserve" }
+  end
   for _, gd in ipairs(cfg.guard) do
     local lo, hi, label = gd[1], gd[2], gd[3]
-    local cond = "pc >= 0x4000"                  -- the ROM's own writes (IM1, sysvars) are fine
+    -- the ROM's own writes (IM1, sysvars) are fine; the MSX's BIOS is out of
+    -- page 0 while the game runs, so there every writer counts
+    local cond = MSX and "1" or "pc >= 0x4000"
     if T == "zx128" and lo <= BANKM and BANKM < hi then
       cond = cond .. " && wpaddr != " .. hx(BANKM)  -- the trampoline records the bank there
     end
@@ -672,9 +746,16 @@ local function arm()
   -- On the 128K the ROM's IM1 handler bumps FRAMES every frame; the bare .nex
   -- runs with interrupts off, so there the game's own message line (row 0 of
   -- the tilemap, written on every msg) stands in.
-  local ca = (T == "zx128") and 0x5C78 or 0x6000
-  local cc = (T == "zx128") and "wpdata == 0x0" or ("wpdata == " .. hx(string.byte("Y")))  -- every 256 frames / a 'Y' message
+  -- On the MSX our own interrupt handler counts JIFFY the same way.
+  local ca = (T == "zx128") and 0x5C78 or MSX and cfg.frames or 0x6000
+  local cc = (T ~= "next") and "wpdata == 0x0" or ("wpdata == " .. hx(string.byte("Y")))  -- every 256 frames / a 'Y' message
   cpu.debug:wpset(mem, "w", ca, 1, cc, 'printf "WP control pc=%04X t=%X",pc,totalcycles; g')
+  if MSX then
+    -- the ASCII16 mapper's page-2 register: the game's banks are 1..15
+    -- (bank 0 is page 1's, the resident half), so anything else is wild
+    cpu.debug:wpset(mem, "w", 0x7000, 1, "wpdata == 0x0 || wpdata > 0xF",
+      'printf "WP mapper d=%02X pc=%04X t=%X",wpdata,pc,totalcycles; g')
+  end
   if T == "zx128" then
     -- bit 3 is the shadow screen and bit 5 the paging lock: neither may ever
     -- be set (CLAUDE.md, RAM-expansion interfaces). Bit 4, the ROM, always is.
@@ -692,12 +773,14 @@ local function sampler()
   while sampling do
     emu.wait(1.0 / 1000)
     local sp = cpu.state["SP"].value
-    if sp >= 0x8000 and sp < minsp then minsp = sp end
+    -- (the MSX's trampoline stack is in BSS, under the main one: leave it out)
+    if sp >= (MSX and cfg.bss_end or 0x8000) and sp < minsp then minsp = sp end
     local ts = r16(S.tempsp)
     if ts >= 0x8000 and ts < mintemp then mintemp = ts end
     local pc = cpu.state["PC"].value
     local key = pc
-    if pc >= 0xC000 and T == "zx128" then key = ((r8(BANKM) & 7) << 16) | pc end
+    if pc >= 0xC000 and T == "zx128" then key = ((r8(BANKM) & 7) << 16) | pc
+    elseif MSX and pc >= 0x8000 and pc < 0xC000 then key = (r8(S.current_bank) << 16) | pc end
     cover[key] = (cover[key] or 0) + 1
   end
 end
@@ -741,8 +824,13 @@ local function summary()
   for d in pairs(levels) do lv[#lv + 1] = d end
   table.sort(lv)
   L("levels " .. table.concat(lv, ","))
-  L(string.format("min SP %04X (reserve floor %04X, BSS end %04X)  min tempsp %04X (main stack top %04X)",
-    minsp, cfg.stack_floor, cfg.bss_end, mintemp, cfg.sp_init - cfg.banking_stack))
+  if MSX then      -- the trampoline's own stack is a BSS array, not under the main one
+    L(string.format("min SP %04X (reserve floor %04X, BSS end %04X)  min tempsp %04X (its stack %04X-%04X)",
+      minsp, cfg.stack_floor, cfg.bss_end, mintemp, cfg.temp_top - cfg.banking_stack, cfg.temp_top))
+  else
+    L(string.format("min SP %04X (reserve floor %04X, BSS end %04X)  min tempsp %04X (main stack top %04X)",
+      minsp, cfg.stack_floor, cfg.bss_end, mintemp, cfg.sp_init - cfg.banking_stack))
+  end
   for k, v in pairs(count_kind) do L(string.format("count %s %d", k, v)) end
   drain()
   local cf = io.open(os.getenv("MAME_LOG") .. ".cover", "w")
@@ -755,7 +843,7 @@ frame_sub = emu.add_machine_frame_notifier(function()
   frame = frame + 1
   if chord then
     chord.left = chord.left - 1
-    if chord.left <= 0 then chord[1]:clear_value(); chord[2]:clear_value(); chord = nil end
+    if chord.left <= 0 then for _, f in ipairs(chord) do f:clear_value() end; chord = nil end
   end
   local pc = cpu.state["PC"].value
   if phase == "boot" then
@@ -764,10 +852,17 @@ frame_sub = emu.add_machine_frame_notifier(function()
       if frame == 150 then kb:post("\r") end
       if frame == 200 then m.cassettes[":cassette"]:play() end
       if frame > 200 and pc >= 0x8000 and at == 0 then at = frame + 100 end
+    elseif MSX then
+      -- the cartridge's code runs from page 1 (and its banks in page 2)
+      -- once the BIOS has booted: give the title six seconds to come up
+      if pc >= 0x4000 and pc < 0xC000 and at == 0 then at = frame + 360 end
     else
       if pc >= 0x8000 and at == 0 then at = frame + 150 end
     end
-    if at > 0 and frame >= at then phase = "title"; kb:post(" "); at = frame + 100 end
+    if at > 0 and frame >= at then
+      phase = "title"; at = frame + 100
+      if MSX then send(" ") else kb:post(" ") end
+    end
     return
   end
   if phase == "title" then
@@ -775,7 +870,7 @@ frame_sub = emu.add_machine_frame_notifier(function()
       local s16v = (SEED * 40503) & 0xFFFF
       if s16v == 0 then s16v = 0xACE1 end
       w16(S.world_seed, s16v); w16(S.rng, s16v)
-      kb:post(CLASS)
+      if MSX then send(CLASS) else kb:post(CLASS) end
       L(string.format("world seed %04X class %s", s16v, CLASS))
       phase = "pick"; at = frame + 150
     end
@@ -807,14 +902,18 @@ frame_sub = emu.add_machine_frame_notifier(function()
   if busy_frames == 1500 and not stalled then
     stalled = true
     report("stall", string.format("30 s without a key wait: PC %04X SP %04X resting %d bank %d",
-      pc, cpu.state["SP"].value, r8(S.resting), T == "zx128" and (r8(BANKM) & 7) or -1))
+      pc, cpu.state["SP"].value, r8(S.resting),
+      T == "zx128" and (r8(BANKM) & 7) or MSX and r8(S.current_bank) or -1))
   end
   if idl then stalled = false end
   if pc < 0x4000 then rom_frames = rom_frames + 1 else rom_frames = 0 end
   if rom_frames == 100 then report("in-rom", string.format("PC %04X for 100 frames (reset?)", pc)) end
 
   if idle_frames >= 2 and frame >= next_act and not chord then
-    if in_r(pc, cfg.main_idle) then
+    -- the main loop's wait: in getkey_rpt -- or, on the MSX, down in its
+    -- matrix scan (msx_inkey, kb_row), where the PC spends nearly all of it,
+    -- with getkey_rpt's return address on the stack
+    if in_r(pc, cfg.main_idle) or (MSX and in_r(pc, cfg.idle[3]) and stack_has(cfg.main_idle, 16)) then
       local d = r16(S.dlvl)
       levels[d] = true
       if d > maxd and d < 51 then maxd = d end

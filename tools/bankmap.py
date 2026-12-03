@@ -61,10 +61,10 @@ def const(name, files, default=None):
 
 
 def mm(name, target):
-    """MM_<name> for target ('next' or 'zx128') out of src/memmap.h: the
-    #define in that target's block, its value hex or another MM_ name of the
-    same block (the Next's secret.c labels are `MM_SEEN MM_DIST`)."""
-    guard = {'next': '__ZXNEXT', 'zx128': '__SPECTRUM'}[target]
+    """MM_<name> for target ('next', 'zx128' or 'msx') out of src/memmap.h:
+    the #define in that target's block, its value hex or another MM_ name of
+    the same block (the Next's secret.c labels are `MM_SEEN MM_DIST`)."""
+    guard = {'next': '__ZXNEXT', 'zx128': '__SPECTRUM', 'msx': '__MSX__'}[target]
     m = re.search(r'^#(?:el)?if\s+defined\(%s\)\s*$(.*?)^#(?:elif|else|endif)\b'
                   % guard, _read('memmap.h'), re.M | re.S)
     if not m:
@@ -104,7 +104,11 @@ def asm_equ(symbol, filename):
 # ------------------------------------------------------------- the tenant map
 
 def bank5_map(target):
-    """[(start, size, name, note)] for Bank 5, derived from the sources."""
+    """[(start, size, name, note)] for Bank 5, derived from the sources. For
+    'msx' it is page 0 (0x0000-0x3FFF), the RAM that holds the 128K's Bank-5
+    buffers there (memmap.h): no ULA, but the restart vectors, the interrupt
+    handler's key latch and the attribute -> colour table. The MSX is not in
+    this tool's report yet; the fuzzer (fuzzcfg.py) reads it for its guards."""
     ntiles = const('NTILES', ['platform.h'])
     maxinv = const('MAXINV', ['item_int.h', 'item.c'])
     mapw = const('MAPW', ['level.h'])
@@ -137,7 +141,8 @@ def bank5_map(target):
     else:
         tm_w = 32
         udg = mm('UDG_BITMAP', target)
-        udg_asm = asm_equ('UDG_BITMAP', 'puttile_asm.asm')
+        # puttile_asm.asm is the 128K's: the MSX blits in platform_msx.c
+        udg_asm = asm_equ('UDG_BITMAP', 'puttile_asm.asm') if target == 'zx128' else None
         note = 'NTILES %d x 8 B' % ntiles
         if udg_asm is not None and udg_asm != udg:
             note += '  !! puttile_asm.asm disagrees with memmap.h: 0x%04X' % udg_asm
@@ -145,13 +150,22 @@ def bank5_map(target):
         # reached by the blit's own udg_bitmap + (id-128)*8 formula
         mir = re.findall(r'#define\s+T_\w+_R\s+(\d+)', _read('platform.h'))
         font = mm('FONT_RAM', target)
-        font_asm = asm_equ('FONT_RAM', 'puttile_asm.asm')
+        font_asm = asm_equ('FONT_RAM', 'puttile_asm.asm') if target == 'zx128' else None
         fnote = 'codes 32..127 x 8 B, copied in by tm_init'
         if font_asm is not None and font_asm != font:
             fnote += '  !! puttile_asm.asm disagrees with memmap.h: 0x%04X' % font_asm
+        if target == 'zx128':
+            items += [
+                (0x4000, 6144, 'ULA pixel bitmap', 'SCRN_BASE'),
+                (0x5800, 768, 'ULA attributes', 'ATTR_BASE'),
+            ]
+        else:
+            items += [
+                (0x0000, 0x100, 'restart vectors', 'the interrupt jump at 0x0038'),
+                (mm('FLAGS', target), 1, 'key latch', 'MM_FLAGS, the handler\'s'),
+                (mm('ATTR_COL', target), 128, 'attr_col', 'attribute -> colour byte'),
+            ]
         items += [
-            (0x4000, 6144, 'ULA pixel bitmap', 'SCRN_BASE'),
-            (0x5800, 768, 'ULA attributes', 'ATTR_BASE'),
             (font, 96 * 8, 'font', fnote),
             (mm('VIEW_SHADOW', target), maph * tm_w * 2, 'VIEW_SHADOW',
              'MAPH %d x %d cols x 2 B' % (maph, tm_w)),
@@ -180,7 +194,7 @@ def bank5_map(target):
              'drawn monsters, 1 bit a cell'),
         ]
         ctab = mm('DM_CTAB', target)
-        ctab_asm = asm_equ('DM_CTAB', 'puttile_asm.asm')
+        ctab_asm = asm_equ('DM_CTAB', 'puttile_asm.asm') if target == 'zx128' else None
         note = 'dm_row: char -> tile'
         if ctab_asm is not None and ctab_asm != ctab:
             note += '  !! puttile_asm.asm disagrees with memmap.h: 0x%04X' % ctab_asm

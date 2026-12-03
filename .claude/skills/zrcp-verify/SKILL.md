@@ -282,7 +282,7 @@ $s = 'G:\nethackNext\port\.claude\skills\zrcp-verify\openmsx.ps1'
 
 ## Fuzzing (`fuzz/`)
 
-`fuzz/fuzz.ps1` boots the real `.tap`/`.nex` headless in MAME with its
+`fuzz/fuzz.ps1` boots the real `.tap`/`.nex`/`.rom` headless in MAME with its
 debugger on (`-debug -debugger none`), plays weighted random keys and checks
 the game's invariants at every key wait. It is what found the 2026-10-08..10
 bugs no scripted test had: a dried fountain refilling on a revisit, an altar
@@ -293,6 +293,7 @@ or a bank -- one seed per target at least.
 ```powershell
 & .claude\skills\zrcp-verify\fuzz\fuzz.ps1 zx128 -Seed 7 -Frames 30000   # play
 & .claude\skills\zrcp-verify\fuzz\fuzz.ps1 next -Scan -Seed 7 -Stairs 40 # visit levels
+& .claude\skills\zrcp-verify\fuzz\fuzz.ps1 msx -Seed 7 -Amulet           # the MSX (2026-12-03)
 python .claude\skills\zrcp-verify\fuzz\cover.py nexthack128.map "$env:TEMP\nexthack-fuzz\*\log.txt.cover"
 ```
 
@@ -318,6 +319,29 @@ python .claude\skills\zrcp-verify\fuzz\cover.py nexthack128.map "$env:TEMP\nexth
   `tools/bankmap.py` are read from it (`fuzzcfg.py`, rerun every time). The
   default is this repo -- a worktree has no build, so point it at the
   checkout you built.
+
+**The MSX** (2026-12-03) runs as MAME's `expert11`, a Gradiente Expert 1.1:
+an MSX1 with no disk, so HIMEM and the stack are the BIOS's and there is no
+save to fuzz. MAME does not ship its BIOS: `fuzz.ps1` makes a private romset
+under `<OutDir>\msx-roms` from the openMSX system ROMs, found by SHA1 (the
+zrcp-verify openMSX folder, else the zip `$env:NEXTHACK_MSX_ROMZIP` names),
+and MAME finds the ASCII16 mapper by itself. Its frames are 60 a second. What
+differs from the Spectrums:
+- **Keys go in as matrix positions**, read out of `platform_msx.c`'s
+  `keys[2][88]` by `fuzzcfg.py`, and held 5 frames (a shifted one as a chord
+  with row 6 bit 0) -- the MSX's natural keyboard is a layout, the game reads
+  the international matrix.
+- **The main wait is found by `getkey_rpt`'s return address**, not the PC: the
+  MSX polls inside `msx_inkey`/`kb_row`, so the PC is rarely in `getkey_rpt`
+  itself. The oracle reads SCREEN 2 through the VDP's `vram` space (pattern
+  at `(row<<8)|(col<<3)`, colour +0x2000, one row lower than the map).
+- **The guards** are the ROM's two pages (a write there is a mapper write:
+  only 0x7000 may be written, with a bank 1..15), page 0's gaps between the
+  tenants `bankmap.py msx` lists, and the space under the stack's reserve. The
+  control is the game's own ISR counting `JIFFY`. `min tempsp` is against the
+  trampoline's own `CLIB_BANKING_STACK_SIZE` stack under `__current_bank`.
+- A negative test proved the oracle sees it: a fuzz.lua with its colour
+  lookup inverted flagged every cell of the viewport.
 
 **What it checks.** At every wait of the MAIN loop's `getkey_rpt`: `dlvl`
 1..55; the hero inside the map and on walkable ground; every monster in
@@ -377,7 +401,7 @@ left out, and ends with a verdict line):
   garbage there, see above).
 - `HIT @frame F dlvl D: WP <guard> a=<addr> d=<data> pc=<pc> sp=<sp> bk=<bank>`
   -- a guard watchpoint: the game wrote where it never may. `bk` is BANKM on
-  the 128K; `pc` + the `.map` name the writer.
+  the 128K and `__current_bank` on the MSX; `pc` + the `.map` name the writer.
 - `SUMMARY seed ... actions ... checks ... deaths ...`, then: stairs keys
   lost, levels walk-checked, scan trips/taken, grow tests/passed, cursor
   skips; the levels visited; `min SP` against the reserve floor and `min
@@ -399,7 +423,15 @@ left out, and ends with a verdict line):
 - **`getkey_rpt` is shared by the main loop and `cursor_pick`** (farlook,
   teleport control), which waits mid-turn, before the redraw. The PC cannot
   tell them apart; a return address into `cursor_pick` among the top stack
-  words can, and no oracle runs there (`cursor skips`).
+  bytes can, and no oracle runs there (`cursor skips`). **Scan every byte
+  offset** (`stack_has`): SDCC's `dec sp` for a one-byte local leaves SP odd,
+  so the words sit at odd offsets. An even-offset scan missed teleport
+  control's "Teleport where?" and reported 4 oracle phantoms (2026-12-03).
+- **Parallel runs must be separate processes.** `fuzz.ps1` hands MAME its run
+  through `$env:FUZZ_*`/`MAME_LOG`, and PowerShell thread jobs
+  (`Start-ThreadJob`) share one environment: nine at once gave one MAME
+  another run's settings, and its own run never wrote a log (2026-12-03).
+  Use `Start-Job` or separate `pwsh` processes.
 - **Two MAME instances cannot share one `.tap`** (see MAME traps): `fuzz.ps1`
   copies the image into each run's folder.
 - **`pet_idx = -1` with `have_pet` set is legal**: `place_pet` lets the dog

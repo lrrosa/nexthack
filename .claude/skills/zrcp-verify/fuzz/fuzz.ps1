@@ -5,17 +5,26 @@
 #
 #     & .claude\skills\zrcp-verify\fuzz\fuzz.ps1 zx128 -Seed 7 -Frames 30000
 #     & .claude\skills\zrcp-verify\fuzz\fuzz.ps1 next -Scan -Seed 3 -Tag scan3
+#     & .claude\skills\zrcp-verify\fuzz\fuzz.ps1 msx -Seed 5
 #
-# It writes the config from the CURRENT build (fuzzcfg.py), copies the .tap/.nex
-# into the run's folder (two MAME instances cannot share one image) and plays
-# -Frames frames (50 a second) after the class pick. The run's folder,
+# It writes the config from the CURRENT build (fuzzcfg.py), copies the
+# .tap/.nex/.rom into the run's folder (two MAME instances cannot share one
+# image) and plays -Frames frames (50 a second; the MSX's are 60) after the
+# class pick. The run's folder,
 # <OutDir>\<Tag> (default %TEMP%\nexthack-fuzz\fz-<target>-<seed>), keeps
 # log.txt, log.txt.cover (for cover.py), cfg.lua, mame.out and a snapshot per
 # new kind of violation. -Dump (or $env:FUZZ_DUMP=1) also logs the last 40 keys
 # and the map at each kind's first violation. MAME is $env:NEXTHACK_MAME, as
 # for mame.ps1; -PortDir is the tree whose build to fuzz (default: this repo).
+#
+# The MSX (2026-12-03) runs as MAME's expert11, a Gradiente Expert 1.1: an
+# MSX1 with no disk, so HIMEM is the BIOS's and there is no save to fuzz. Its
+# BIOS is not MAME's to ship, so the run makes a private romset under
+# <OutDir>\msx-roms out of the openMSX system ROMs, found by SHA1
+# (%TEMP%\nexthack-openmsx\share\systemroms, else the zip $env:NEXTHACK_MSX_ROMZIP
+# names, else the user's openMSX full set).
 
-param([Parameter(Position = 0)][ValidateSet('zx128', 'next')][string]$Target = 'zx128',
+param([Parameter(Position = 0)][ValidateSet('zx128', 'next', 'msx')][string]$Target = 'zx128',
       [int]$Seed = 1,            # pins the world, the class's dice and every key
       [int]$Frames = 30000,      # of play, after the class pick
       [string]$Class = 'a',      # the class picker's letter
@@ -33,7 +42,7 @@ $PortDir = (Resolve-Path $PortDir).Path
 if (-not $OutDir) { $OutDir = Join-Path ([IO.Path]::GetTempPath()) 'nexthack-fuzz' }
 $mame = $script:MameDir
 if (-not (Test-Path (Join-Path $mame 'mame.exe'))) { throw "fuzz: no mame.exe in $mame (set `$env:NEXTHACK_MAME)" }
-$bin = if ($Target -eq 'zx128') { 'nexthack128.tap' } else { 'nexthack.nex' }
+$bin = @{ zx128 = 'nexthack128.tap'; next = 'nexthack.nex'; msx = 'nexthackmsx.rom' }[$Target]
 if (-not (Test-Path (Join-Path $PortDir $bin))) { throw "fuzz: $PortDir\$bin missing (build first, or -PortDir)" }
 if (-not $Tag) { $Tag = "fz-$Target-$Seed" + $(if ($Scan) { '-scan' } else { '' }) + $(if ($Amulet) { '-amu' } else { '' }) }
 
@@ -55,13 +64,49 @@ $oldDump = $env:FUZZ_DUMP
 if ($Dump) { $env:FUZZ_DUMP = '1' }
 # emulated-time cap: the play, plus the 128K's ~616 s tape load
 $secs = [int]($Frames / 50) + $(if ($Target -eq 'zx128') { 800 } else { 60 })
-$opts = @('-rompath', (Join-Path $mame 'roms'), '-sound', 'none', '-video', 'none',
+$rompath = Join-Path $mame 'roms'
+if ($Target -eq 'msx') {
+    # MAME's expert11 wants expbios11.rom: the Expert 1.1's BIOS, which
+    # openMSX knows as machines/gradiente/expert_1.1_basic-bios1.rom
+    $sha = 'D6720845928EE848CFA88A86ACCB067397685F02'
+    $msxRoms = Join-Path $OutDir 'msx-roms'
+    $bios = Join-Path $msxRoms 'expert11\expbios11.rom'
+    if (-not (Test-Path $bios)) {
+        New-Item -ItemType Directory -Force (Split-Path $bios) | Out-Null
+        $sys = Join-Path $env:TEMP 'nexthack-openmsx\share\systemroms'
+        $hit = Get-ChildItem -Recurse -File $sys -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -eq 32768 -and (Get-FileHash $_.FullName -Algorithm SHA1).Hash -eq $sha } |
+            Select-Object -First 1
+        if ($hit) { Copy-Item $hit.FullName $bios }
+        else {
+            $zip = if ($env:NEXTHACK_MSX_ROMZIP) { $env:NEXTHACK_MSX_ROMZIP } else {
+                "F:\jogos\emuladores\MSX\roms\Full Set System ROM's OpenMSX v19.1 - Updated 17-05-2024.zip" }
+            if (-not (Test-Path -LiteralPath $zip)) { throw "fuzz: no Expert 1.1 BIOS (SHA1 $sha) under $sys, and no $zip" }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z = [IO.Compression.ZipFile]::OpenRead($zip)
+            try {
+                $e = $z.Entries | Where-Object { $_.FullName -like '*expert_1.1_basic-bios1.rom' } | Select-Object -First 1
+                if (-not $e) { throw "fuzz: $zip has no expert_1.1_basic-bios1.rom" }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $bios, $true)
+            } finally { $z.Dispose() }
+            if ((Get-FileHash $bios -Algorithm SHA1).Hash -ne $sha) {
+                Remove-Item $bios; throw "fuzz: the Expert 1.1 BIOS in $zip is not the dump MAME knows"
+            }
+        }
+    }
+    $rompath = "$msxRoms;$rompath"
+}
+$opts = @('-rompath', $rompath,'-sound', 'none', '-video', 'none',
           '-keyboardprovider', 'none', '-mouseprovider', 'none', '-joystickprovider', 'none',
           '-skip_gameinfo', '-nothrottle', '-debug', '-debugger', 'none',
           '-snapshot_directory', $dir, '-cfg_directory', (Join-Path $dir 'cfg'),
           '-nvram_directory', (Join-Path $dir 'nv'), '-diff_directory', (Join-Path $dir 'diff'),
           '-seconds_to_run', $secs, '-autoboot_script', (Join-Path $PSScriptRoot 'fuzz.lua'))
-$media = if ($Target -eq 'zx128') { @('spec128', '-cass', (Join-Path $dir $bin)) } else { @('specnext_ks2', '-dump', (Join-Path $dir $bin)) }
+$media = switch ($Target) {
+    'zx128' { @('spec128', '-cass', (Join-Path $dir $bin)) }
+    'msx'   { @('expert11', '-cart1', (Join-Path $dir $bin)) }     # MAME finds the ASCII16 mapper itself
+    default { @('specnext_ks2', '-dump', (Join-Path $dir $bin)) }
+}
 Push-Location $mame
 try { & .\mame.exe @media @opts *>&1 | Out-File (Join-Path $dir 'mame.out') }
 finally { Pop-Location; $env:FUZZ_DUMP = $oldDump }
