@@ -39,6 +39,7 @@ typedef struct {
 #define K_BHEAL   26      /* spellbook of healing                        */
 #define K_SPLINT  36      /* splint mail, the 1.2 ladder's first rung    */
 #define K_CAMERA  80      /* the expensive camera (1.6, the Tourist's)    */
+#define K_PICKAXE 76      /* the pick-axe (the Archeologist's, 2026-12)   */
 #define K_TWOHSW  81      /* the two-handed sword (the Barbarian's, 1.9)  */
 #define K_EQ      0x80
 #define K_NONE    0xFF
@@ -59,7 +60,19 @@ typedef struct {
  * so Wisdom 14 -- the Pw-regen threshold, upkeep() -- is worth a great deal,
  * and their bodies pay for it; Dexterity counts in steps of two (to-hit
  * reads Dx >> 1). Fast is worth to the Samurai what St 17 is to the
- * Valkyrie. */
+ * Valkyrie.
+ *
+ * And two more (2026-12), appended the same way, with NetHack's intrinsics:
+ * the Archeologist is born Fast and stealthy and carries a pick-axe (`a`
+ * digs, sideways or down), but fights with a dagger -- NetHack's bullwhip is
+ * worse -- in a leather jacket; the Caveman has a Valkyrie's strength, a
+ * club (our mace) and leather, and turns Fast at experience level 7 (gain_xp,
+ * monster_ai.c), as NetHack's does. Their sheets are balance.py's too, set
+ * to NetHack's order (the dog along, 5 x 600): the Caveman ~39% between the
+ * Wizard and the Rogue, the Archeologist ~22% above the Healer and the
+ * Tourist. Speed is what their bodies pay for: with the Valkyrie's St 17 and
+ * Co 16 the Caveman won 97% (61% without his speed), and the Archeologist's
+ * sheet wins nothing without his speed and stealth. */
 static const class_t classes[NCLASS] = {
     /* name        St Dx Co In Wi Ch   hp pw  kit                                                  $   align intr */
     { "Valkyrie", {17,12,16, 8,10, 8}, 16, 1, {K_LONGSW|K_EQ,  K_RINGML|K_EQ,  K_NONE, K_NONE},     0, 0, 0 },
@@ -70,6 +83,8 @@ static const class_t classes[NCLASS] = {
     { "Barbarian",{16,12,16, 7, 8, 7}, 16, 1, {K_TWOHSW|K_EQ,  K_RINGML|K_EQ,  K_NONE, K_NONE},     0, 2, INTR_POISON_RES },
     { "Priest",   {12, 8,13,10,14,12}, 11, 4, {K_MACE  |K_EQ,  K_LEATHER|K_EQ, K_BHEAL, K_HEAL},    0, 1, 0 },
     { "Healer",   { 8,11,12,12,13,13}, 10, 4, {K_DAGGER|K_EQ,  K_HEAL,         K_BHEAL, K_WSLEEP}, 200, 1, INTR_POISON_RES },
+    { "Archeologist",{14,10,14,14,13,9}, 13, 2, {K_DAGGER|K_EQ, K_LEATHER|K_EQ, K_PICKAXE, K_FOOD}, 0, 0, INTR_FAST|INTR_STEALTH },
+    { "Caveman",  {17,10,14, 8, 8, 7}, 16, 1, {K_MACE  |K_EQ,  K_LEATHER|K_EQ, K_NONE, K_NONE},     0, 1, 0 },
 };
 
 /* Ask who the player is (a full-screen menu at new-game time) and fill the
@@ -82,13 +97,14 @@ void pick_class(void) __banked
 
     tm_cls();
     print_str(4, 2, "Who are you?", C_WHITE | C_BRIGHT);
-    for (i = 0; i < NCLASS; i++) {
-        uint8_t y = (uint8_t)(5 + i * 2);
+    for (i = 0; i < NCLASS; i++) {   /* one to a row: ten double-spaced
+                                      * would run off the 24-row screens */
+        uint8_t y = (uint8_t)(5 + i);
         putcell(4, y, (uint8_t)('a' + i), C_YELLOW | C_BRIGHT);
         putcell(5, y, ')', C_YELLOW | C_BRIGHT);
         print_str(7, y, classes[i].name, C_CYAN | C_BRIGHT);
     }
-    print_str(4, 21, "Press a-h", C_WHITE | C_BRIGHT);
+    print_str(4, 17, "Press a-j", C_WHITE | C_BRIGHT);
     key_wait_up();
     do { k = getkey(); } while (k < 'a' || k >= 'a' + NCLASS);
     key_wait_up();

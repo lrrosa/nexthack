@@ -100,7 +100,15 @@ static void gain_xp(uint8_t amt)
             pmaxpw = (uint8_t)(pmaxpw + pwg);
             pw = (uint8_t)(pw + pwg);
         }
-        msg("Welcome to a new level!");
+        /* the Caveman's speed comes with level 7, after the welcome, as
+         * NetHack's adjabil gives it; already Fast (a wand, a corpse) is no
+         * news. msg_more holds the welcome, which the next line would wipe */
+        if (pclass == PC_CAVEMAN && xlvl == 7 && !(intrinsics & INTR_FAST)) {
+            intrinsics |= INTR_FAST;
+            msg_more("Welcome to a new level!");
+            msg("You feel quick!");
+        } else
+            msg("Welcome to a new level!");
         sfx_levelup();
     }
 }

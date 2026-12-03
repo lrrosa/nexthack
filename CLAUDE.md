@@ -352,6 +352,18 @@ rate and the Tourist 5.5 (Valkyrie 61, Wizard 40, Rogue 35, Tourist 14,
 Samurai 64, Barbarian 60, Priest 47, Healer 16%); he kills 0.1-1.8% of runs
 himself. His first draft (90 HP and a bite of 8, back every few hundred
 turns) killed nearly every run.
+The 2026-12 two were set the same way, into NetHack's order: the Caveman
+~39% between the Wizard and the Rogue, the Archeologist ~22% above the
+Healer and the Tourist; the eight above did not move. Speed is what their
+sheets pay for -- with the Valkyrie's St 17 and Co 16 the Caveman, Fast
+from XL 7, won 97%. **Regeneration is floored per fight**, which is why Co
+16 is a cliff: `do_level` heals `(turns_per_level // n) // regen_period`
+after each fight, so from Dlvl 6 (33 turns a fight) Co 16 mends 2 HP
+there and Co 13 the same 1 as Co 12, where the game's turns give 2.4,
+1.9 and 1.7. Every class target above was set on that model; carried
+across fights instead (measured 2026-12-01, not adopted) every class wins
+far more -- the Tourist 64%, the Valkyrie 76% -- and the order changes.
+Pw is floored the same way (the Wisdom 14 cliff).
 
 Subcommands: `tables curves duel gear rest gauntlet runs sweep report`
 (`--class`, `--depths`, `--turns`, `--engage`, `--pet`, `--csv`). `sweep` exists
@@ -1007,6 +1019,14 @@ tilemap.
   sleep and 200 gold, and the Priest sees every object's B/U/C -- `obj_desc`
   prints it for him whatever the known bit says, and `inv_add` sets the bit
   on what he takes, because the welds and the stack merging read it.
+- **The 2026-12 classes**, appended the same way (`SAVE_VER` 43, the bytes
+  42's: a 2.0 binary would read `class_name()` past its table): the
+  Archeologist is born Fast and stealthy (`classes[].intr` holds both bits)
+  with a pick-axe, a dagger and leather; the Caveman, a mace (NetHack's
+  club) and leather, turns Fast at experience level 7 in `gain_xp`
+  (`monster_ai.c`) -- its welcome held by a `--More--` -- as NetHack's
+  `adjabil` makes him. There is no level drain, so nothing takes it back
+  but a quantum mechanic. The picker lists ten classes one to a row.
 - **Class signatures** (1.6, `PC_*` in `game.h` name the `classes[]` rows): the
   Wizard regains Pw every 8 turns (`upkeep`) and force bolt is d(2,12); the
   Rogue is born stealthy and backstabs a sleeper for `rn2(xlvl)+1+xlvl/4` more

@@ -723,7 +723,8 @@ void draw_status(void) __banked
      * status bar does not flicker as values change. */
     x = print_str(0, 22, "Player the ", C_GREEN | C_BRIGHT);
     x = print_str(x, 22, class_name(), C_GREEN | C_BRIGHT);  /* same bank */
-    while (x < 22) putcell(x++, 22, ' ', C_GREEN);
+    do putcell(x++, 22, ' ', C_GREEN); while (x < 22);  /* one space at least:
+                                 * "the Archeologist" runs to column 23 */
     x = print_str(x, 22, "St:", C_GREEN | C_BRIGHT);
     x = put_uint(x, 22, at_str, C_GREEN | C_BRIGHT);
     x = print_str(x, 22, " Dx:", C_GREEN | C_BRIGHT);

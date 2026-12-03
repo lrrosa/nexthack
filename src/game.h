@@ -170,6 +170,8 @@ extern int8_t   luck;         /* hidden fortune, -5..+5: pleased gods raise it,
 #define PC_BARBARIAN 5    /* 1.9: born resisting poison                */
 #define PC_PRIEST   6     /* 1.9: sees every item's B/U/C (item.c)     */
 #define PC_HEALER   7     /* 1.9: potions, a wand of sleep, a full purse */
+#define PC_ARCHEOLOGIST 8 /* 2026-12: born Fast and stealthy, a pick-axe */
+#define PC_CAVEMAN  9     /* 2026-12: turns Fast at XL 7 (monster_ai.c) */
 /* poison resistance, from the flesh or the amulet: every poisoning asks this */
 #define poison_res() ((intrinsics & INTR_POISON_RES) || amu_pois)
 

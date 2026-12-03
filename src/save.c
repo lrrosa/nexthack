@@ -41,7 +41,12 @@
 
 #define SAVE_NAME  "nexthack.sav"
 #define SAVE_MAGIC 0x484Eu          /* 'N','H' */
-#define SAVE_VER   42     /* 42: the Wizard of Yendor (2.0), wiz whole after
+#define SAVE_VER   43     /* 43: the Archeologist and the Caveman, pclass 8
+                           * and 9 (2026-12). The bytes are 42's, so a 42
+                           * save loads (SAVE_VER_MIN); but a 2.0.x binary
+                           * would read class_name() past its 8-row table, so
+                           * it must see another version and ask.
+                           * 42: the Wizard of Yendor (2.0), wiz whole after
                            * amu_taken -- his slot is not saved: the restored
                            * level puts him back beside you (wiz_tick). An
                            * older save loads with him not yet woken: if the

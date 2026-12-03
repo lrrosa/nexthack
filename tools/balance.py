@@ -292,6 +292,11 @@ class Tables(object):
         self.INTR_FAST = _num(gd["INTR_FAST"], gd)      # 1.9: the Samurai's
         self.PC_WIZARD = _num(gd.get("PC_WIZARD", "1"), gd)
         self.PC_ROGUE = _num(gd.get("PC_ROGUE", "2"), gd)
+        # 2026-12: the Caveman turns Fast at XL 7. No fallback: a default
+        # would quietly hand his speed to whoever sits at that index
+        if "PC_CAVEMAN" not in gd:
+            raise ParseError("PC_CAVEMAN is not #defined in game.h")
+        self.PC_CAVEMAN = _num(gd["PC_CAVEMAN"], gd)
 
         # src/spells.c: what each spell costs; a kit's spellbook (class '&')
         # carries its spell's index in prop
@@ -371,16 +376,16 @@ FORMULAS = [
     ("monster spawn HP", "src/monster_spawn.c:72",
      "m_hp = mt->hp + eff_depth() / 2",
      "mon_spawn_hp(mt, depth)"),
-    ("monster bite", "src/monster_ai.c:218",
+    ("monster bite", "src/monster_ai.c:226",
      "bite = rn2(mt->dmg) + 1 + eff_depth() / 4",
      "mon_bite(rng, mt, depth)"),
-    ("armour soak", "src/monster_ai.c:230",
+    ("armour soak", "src/monster_ai.c:238",
      "bite = (armor_def >= bite) ? 1 : bite - armor_def",
      "apply_soak(bite, armor_def)  -- a covered blow GRAZES for 1 (1.2+)"),
-    ("hero to-hit", "src/monster_ai.c:177",
+    ("hero to-hit", "src/monster_ai.c:185",
      "miss if rn2(20) >= 12 + (at_dex >> 1) + (eff_luck() >> 1)",
      "hero_hits(rng, dex, luck)"),
-    ("hero damage", "src/monster_ai.c:181",
+    ("hero damage", "src/monster_ai.c:189",
      "dmg = rn2(4) + 1 + weapon_dmg; +2 if St>=17, +1 if St>=14",
      "hero_dmg(rng, weapon_dmg, str)"),
     ("XP threshold", "src/monster_ai.c:84",
@@ -398,7 +403,7 @@ FORMULAS = [
     ("rest ('R')", "src/nexthack.c:1223",
      "rest_step: pass turns until full HP, Weak, a key, or an awake hostile in view",
      "rest_breakeven(con, ring, amulet) = wander_period / regen_period"),
-    ("monster speed", "src/monster_ai.c:1181",
+    ("monster speed", "src/monster_ai.c:1207",
      "banks spd a turn (none 1 in 4 vs a Fast hero); acts per NORMAL_SPEED, twice at most",
      "fight(): mv/pmv points for the monster and the dog"),
     ("monsters per level", "src/monster_spawn.c:146",
@@ -425,17 +430,20 @@ FORMULAS = [
     ("power regen", "src/nexthack.c:555",
      "1 Pw every 8 turns for the Wizard, else 12 (Wi>=14) or 18",
      "pw_period(wis, wizard)"),
-    ("waking", "src/monster_ai.c:304",
+    ("waking", "src/monster_ai.c:312",
      "a sleeper next to you wakes at once -- with stealth, one turn in three",
      "fight(): asleep at the first blow only if stealthy, 2 in 3"),
-    ("backstab", "src/monster_ai.c:188",
+    ("backstab", "src/monster_ai.c:196",
      "the Rogue on a sleeper: + rn2(xlvl) + 1 + xlvl/4",
      "fight()"),
     ("camera", "src/item_use.c:671",
-     "the flash blinds 5..14 turns: no strikes, no dodging (src/monster_ai.c:932)",
+     "the flash blinds 5..14 turns: no strikes, no dodging (src/monster_ai.c:948)",
      "fight(): flashed at big hitters (bite die >= 6) from Dlvl 20"),
     ("power growth", "src/monster_ai.c:99",
      "each level +2 max Pw (In>=14) or +1, while below 30",
+     "Hero.gain_xp"),
+    ("Caveman speed", "src/monster_ai.c:106",
+     "a Caveman turns Fast at experience level 7 (2026-12)",
      "Hero.gain_xp"),
     ("amulet gauntlet", "src/monster.c:176",
      "pool depth = amu_taken ? eff_depth() + CLIMB_POOL : eff_depth()",
@@ -473,7 +481,7 @@ def mon_bite(rng, mt, depth):
 
 
 def apply_soak(bite, armor_def):
-    """src/monster_ai.c:230 -- armour SUBTRACTS, with a floor of 1.
+    """src/monster_ai.c:238 -- armour SUBTRACTS, with a floor of 1.
 
     Until 1.2 a covered blow was a total miss, and this returned None for it.
     That rule was all-or-nothing at both ends of the dungeon; now the armour
@@ -576,6 +584,7 @@ class Hero(object):
         self.fast = bool(cls.intr & tables.INTR_FAST)   # INTR_FAST (1.9): the Samurai
         self.clock = 0               # turns fought, for Fast's 1 in 4 (game: turns)
         self.wizard = cls.idx == tables.PC_WIZARD
+        self.caveman = cls.idx == tables.PC_CAVEMAN   # Fast from XL 7
         self.charges = 0             # the camera's (src/item.c give_item: 50)
         # best-worn tracking: item.c equips the highest prop+ench-ero
         self.best_wpn = None         # (eff,) of the wielded weapon
@@ -656,6 +665,8 @@ class Hero(object):
                 gain = 0 if self.maxhp >= 250 else 250 - self.maxhp
             self.maxhp += gain
             self.hp += gain
+            if self.caveman and self.xlvl == 7:   # src/monster_ai.c:106
+                self.fast = True
             if self.maxpw < 30:             # src/monster_ai.c:99
                 pwg = 2 if self.i >= 14 else 1
                 self.maxpw += pwg
@@ -695,8 +706,8 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
 
     Order mirrors the turn loop (src/mainentry.c): the hero swings, then
     monsters_turn() answers.  A sleeping monster cannot dodge (the sneak
-    attack always lands, src/monster_ai.c:176) and does not answer until the
-    blow wakes it (src/monster_ai.c:126 m_sleep = 0 on any hit).
+    attack always lands, src/monster_ai.c:184) and does not answer until the
+    blow wakes it (src/monster_ai.c:134 m_sleep = 0 on any hit).
 
     Since 1.9 the answer is paid for in speed (src/monster_ai.c monsters_turn):
     each round the monster banks mt.spd -- none one round in four against a
@@ -715,7 +726,7 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
         asleep = rng.rn2(2) == 0        # spawns_asleep is a coin from a hash
         # ...but a sleeper next to you wakes before you can strike unless you
         # are stealthy, and even then stirs one turn in three
-        # (src/monster_ai.c:304 still_asleep)
+        # (src/monster_ai.c:312 still_asleep)
         asleep = asleep and hero.stealthy and rng.rn2(3) != 0
     start = hero.hp
     turns = 0
@@ -736,7 +747,7 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
             mhp -= hero.cast_bolt(rng)
         elif asleep or blind or hero_hits(rng, hero.dex, hero.luck):
             d = hero_dmg(rng, hero.weapon_dmg, hero.st)
-            if hero.rogue and asleep:   # src/monster_ai.c:188 backstab
+            if hero.rogue and asleep:   # src/monster_ai.c:196 backstab
                 d += rng.rn2(hero.xlvl) + 1 + (hero.xlvl >> 2)
             if hero.wpn_silver and mt.ch in "Vi":
                 d *= 2                  # src/monster_ai.c art_slays: silver
@@ -1209,7 +1220,7 @@ what the dungeon typically hands out, not a best case.
                max(m.dmg + d // 4 for m in pool)))
     print("""
   mobs     = spawns per level (src/monster_spawn.c:146), capped at 8
-  raw bite = mean damage rolled BEFORE armour (src/monster_ai.c:218)
+  raw bite = mean damage rolled BEFORE armour (src/monster_ai.c:226)
   max bite = the biggest single blow the pool can roll""")
 
     for cls in ([t.cls_by_name(a.cls)] if a.cls else t.classes):
@@ -1249,7 +1260,7 @@ what the dungeon typically hands out, not a best case.
                    "-" if bar > 900 else "%.1f" % bar, verdict))
         print("""
   soaked     = share of possible bites this armour absorbs ENTIRELY --
-               armor_def >= bite prints a miss (src/monster_ai.c:230)
+               armor_def >= bite prints a miss (src/monster_ai.c:238)
   HP/fight   = mean HP lost per single melee, fought to the death
   fights/bar = how many such fights one full HP bar buys, against the
                %d spawns a deep level throws at you
@@ -1299,10 +1310,10 @@ marked with * if the hero lost even one of %d duels.
         print(row)
     print("""
   The floating eye never bites back but freezes you when you strike it and
-  it lives (src/monster_ai.c:197) -- not modelled here, so read its row as
+  it lives (src/monster_ai.c:205) -- not modelled here, so read its row as
   'free XP, paid for in paralysed turns while everything else closes in'.
   The acid blob's row also understates it: it corrodes the weapon you hit
-  it with (src/monster_ai.c:186), a cost that lands on later fights.""")
+  it with (src/monster_ai.c:194), a cost that lands on later fights.""")
 
 
 def _hero_at_depth(t, cls, depth, a, samples=41):
