@@ -4,9 +4,76 @@ All notable changes to NextHack are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-Every release ships two binaries — `nexthack.nex` (ZX Spectrum Next) and
-`nexthack128.tap` (ZX Spectrum 128K) — on the
-[Releases](https://github.com/lrrosa/nexthack/releases) page.
+Every release ships its binaries — `nexthack.nex` (ZX Spectrum Next),
+`nexthack128.tap` (ZX Spectrum 128K) and, from 2.1.0, `nexthackmsx.rom`
+(MSX) — on the [Releases](https://github.com/lrrosa/nexthack/releases) page.
+
+## [2.1.0] — 2026-12-03
+
+**A third machine, and more to do on all of them.** NextHack now runs on
+the **MSX** as well, as a preview: the 128K's whole game on any MSX with
+64 KB, from a 256 KB cartridge image — but it cannot save yet, its sound
+effects are silent and it reads only the international keyboard layout.
+All three machines gain **`_` travel**, **five more traps** and **two
+more classes**, the Archeologist and the Caveman. The difficulty model
+was found to under-count healing, and with it corrected six of the
+classes were retuned to keep NetHack's order. **2.0 saves load**; a 2.1
+save is one 2.0 cannot read, and it says so.
+
+### Added
+- **The MSX** (`nexthackmsx.rom`, a preview). Any MSX1 or later with
+  64 KB of RAM, from a 256 KB ASCII16 MegaROM — meant for a flash
+  cartridge or, on Nextor, a ROM loader such as SofaRun, and so far run
+  in emulators only (openMSX: `-romtype ASCII16`). It plays the 128K's
+  game cell for cell on SCREEN 2 —
+  the same 32-column viewport over the 80-wide map, the same tiles and
+  colours, the 128K's title and victory pictures — and the title theme
+  plays on the PSG. Not yet: **saving** (`S` says it failed, and the game
+  goes on), the sound effects, and keyboards other than the international
+  layout — on a Brazilian Gradiente Expert, `;` is not where the game
+  looks for it. Tested in openMSX on nine machines, from C-BIOS to the
+  Expert, and under the MAME fuzzer as an Expert 1.1.
+- **`_` travel**, NetHack's: pick a spot you have seen with the map cursor
+  (Enter, `.` or `,`), or press `<` or `>` for stairs you have seen, and
+  the hero walks there a turn at a time, off the 128K's viewport too. A
+  key, hunger, a hostile coming into view, a blow, confusion or a trap
+  stops it. It never steps onto a trap you know of.
+- **Five more traps**, NetHack's: the **arrow** trap (d6), the **squeaky
+  board** (wakes the sleepers near you), the **magic trap** (a flash and
+  monsters at your side, an explosion, odd feelings, a gift of charisma,
+  a curse lifted), the **level teleporter** (from Dlvl 5, never in the
+  mines: anywhere from Dlvl 1 to three levels below you, now and then
+  nowhere, and never while you carry the Amulet) and the **fire trap**
+  (from Dlvl 25: 2d4, and it can burn away some maximum HP).
+- **Two more classes.** The **Archeologist** is born fast and stealthy
+  and carries a pick-axe, a dagger and a leather jacket. The **Caveman**
+  has a Valkyrie's strength, a mace and leather armour, and turns fast at
+  experience level 7. The class menu lists ten, one to a row.
+
+### Changed
+- **Six classes' sheets.** `tools/balance.py`, which models the
+  difficulty curve, mended a hero between fights by whole points per
+  fight and threw the rest away — half of a Constitution 13-15 hero's
+  healing. Corrected, every class won far more, so the sheets moved to
+  put NetHack's order back (modelled wins with the dog):
+  - Samurai: Co 15 → 13 (67%)
+  - Valkyrie: Dx 12 → 16 (65%)
+  - Barbarian: Dx 12 → 16 (63%)
+  - Priest: 11 → 13 HP (47%)
+  - Wizard: Dx 11 → 14, Co 10 → 14 (44%)
+  - Healer: Dx 11 → 9, Co 12 → 13 (17%)
+
+  The Rogue (35%) and the Tourist (14%) are unchanged, and the two new
+  classes were set into the same order: the Caveman at 37%, the
+  Archeologist at 24%. A game already under way keeps the sheet it began
+  with.
+- **Every world's traps.** With ten kinds where there were five, a trap
+  square of an existing world may hide another kind than it did. Where
+  the traps are has not changed, and trap doors are half as common.
+- **Under the hood.** The game's messages are stored packed with a
+  128-word dictionary, at about half their size, and on the 128K the
+  map cursor moved into the resident half: room the three additions above
+  were built in.
 
 ## [2.0.1] — 2026-11-11
 

@@ -1,26 +1,30 @@
-# NextHack — a NetHack-inspired roguelike for the ZX Spectrum Next & 128K
+# NextHack — a NetHack-inspired roguelike for the ZX Spectrum Next, the 128K & the MSX
 
 A from-scratch NetHack-style roguelike built with **Z88DK** (the `zsdcc`/SDCC C
-compiler). **One codebase builds two targets:**
+compiler). **One codebase builds three targets:**
 
 - the **ZX Spectrum Next** ([+zxn](https://www.specnext.com/)) — hardware tilemap,
   full-colour 8×8 tiles, Layer 2 title/victory art; tested on **ZEsarUX**;
 - the plain **ZX Spectrum 128K** (+zx) — ULA display, 1-bit UDG tiles, an
   edge-scrolling 32-column viewport over the 80-wide map, and attribute-clash SCR
-  loading screens; tested on **ZEsarUX**.
+  loading screens; tested on **ZEsarUX**;
+- the **MSX** (+msx, since 2.1, a **preview**) — any MSX with 64 KB, from a
+  256 KB MegaROM: the 128K's game drawn cell for cell on SCREEN 2; tested on
+  **openMSX**. It cannot save yet (see [Run the MSX build](#run-the-msx-build)).
 
-The two share **all** game logic; only the platform/render layer differs, selected
-at compile time by `#ifdef __ZXNEXT`. Both are **code-banked** to break the Z80's
-64 KB ceiling (the Next via its MMU, the 128K via port `0x7FFD`).
+The three share **all** game logic; only the platform/render layer differs,
+selected at compile time (`#ifdef __ZXNEXT`; the MSX takes the 128K's side of it).
+All are **code-banked** to break the Z80's 64 KB ceiling (the Next via its MMU,
+the 128K via port `0x7FFD`, the MSX via its cartridge's ASCII16 mapper).
 
-**Downloads & history:** grab the latest `.nex` / `.tap` from the
+**Downloads & history:** grab the latest `.nex` / `.tap` / `.rom` from the
 [Releases](https://github.com/lrrosa/nexthack/releases) page; see
 [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ![NextHack title screen — a pixel-art loading screen: an armoured knight facing a demon in a torch-lit dungeon archway, beneath the NextHack logo.](docs/title.png)
 
 *The title screen, on the Next's Layer 2 framebuffer (256×192); the 128K build
-shows the same art as an attribute-clash SCR.*
+shows the same art as an attribute-clash SCR, and the MSX the 128K's.*
 
 ## Strategy
 
@@ -44,13 +48,18 @@ changed. Both break the 64 KB ceiling the same way, by banking cold code out of
 the resident half — the Next through its MMU, the 128K through the `0x7FFD`
 latch — and the 128K build is careful to stay compatible with a 48K plus a
 RAM-expansion interface, which is how many people actually have 128 KB.
+The MSX (2.1) plays the 128K's side of every `#ifdef`: the same viewport,
+tiles and shadow buffer, drawn through the VDP onto SCREEN 2, with the code
+banked through a MegaROM's mapper and page 0 switched from the BIOS ROM to RAM
+for the game's buffers.
 
 ## Features
 
-- **Eight classes** — every game asks *who are you?* The Valkyrie fights, the
+- **Ten classes** — every game asks *who are you?* The Valkyrie fights, the
   Wizard zaps, the Rogue dodges, the Tourist haggles, the Samurai strikes
-  first, the Barbarian shrugs off poison, the Priest knows what is cursed and
-  the Healer heals — each with its own
+  first, the Barbarian shrugs off poison, the Priest knows what is cursed,
+  the Healer heals, the Archeologist digs and the Caveman grows quick — each
+  with its own
   attributes (which really matter: St hits harder, Dx lands blows, Co mends,
   Ch bargains in shops), starting gear, purse and **alignment** (Lawful,
   Neutral or Chaotic — the god your offerings answer to). Each also plays
@@ -62,9 +71,11 @@ RAM-expansion interface, which is how many people actually have 128 KB.
   **Barbarian** swings a two-handed sword from the first turn, the **Priest**
   sees whether anything — in his pack, on the floor, on a shop's shelf — is
   blessed or cursed, and the **Healer** starts with the healing spell, a wand
-  of sleep and a full purse. The Valkyrie needs no trick — with the Samurai,
-  she is still the easiest start, as in NetHack; the Healer and the Tourist
-  the hardest.
+  of sleep and a full purse. The **Archeologist** is born Fast and stealthy
+  with a pick-axe in his pack; the **Caveman** has a Valkyrie's strength and
+  turns Fast at experience level 7. The Valkyrie needs no trick — with the
+  Samurai, she is still the easiest start, as in NetHack; the Healer and the
+  Tourist the hardest.
 - A **50-level dungeon**, generated procedurally and **deterministically**: each
   depth regenerates identically from its own seed, while the changes you make
   (gold taken, monsters killed, items picked up, tunnels dug with a
@@ -84,8 +95,10 @@ RAM-expansion interface, which is how many people actually have 128 KB.
   and the apex **dragon**, which **breathes fire** down a clear corridor) that
   chases you with BFS pathfinding. Many bite with a
   **special attack** — poison, blindness, sleep, theft, life-drain — and
-  never melee a floating eye with your eyes open. Hidden **traps** (trap doors,
-  darts, sleeping gas) lurk in the deeper floors. Scratch **Elbereth** (`E`) in
+  never melee a floating eye with your eyes open. Hidden **traps** — ten of
+  NetHack's kinds: darts, arrows, squeaky boards, sleeping gas, rust traps,
+  teleporters, trap doors, magic traps, level teleporters and, deep down,
+  fire — lurk from Dlvl 2. Scratch **Elbereth** (`E`) in
   the dust to keep monsters at bay — or burn it in with a wand of fire, though
   a blow struck from it rubs out any engraving; experience levels raise your HP.
 - **Monsters that move at their own pace** — each banks its
@@ -235,7 +248,9 @@ picks the right one. The 128K target adds `scr.c` (SCR blitter), `title_scr.c` /
 `victory_scr.c` (const-banked SCRs) and `banked_call.asm` (the `0x7FFD`
 trampoline); the Next target adds the `titlegfx*` / `victorygfx*` Layer 2 images.
 The table below describes the **Next** build; the 128K build's modules are the
-same minus the Layer 2 images.
+same minus the Layer 2 images, and the MSX's are the 128K's with
+`platform_msx.c` (SCREEN 2, the keyboard matrix, its own frame interrupt) in
+place of the ULA's assembly and `title_sc2.c` / `victory_sc2.c` for the SCRs.
 
 | File | R/B | Responsibility |
 |------|-----|----------------|
@@ -254,6 +269,8 @@ same minus the Layer 2 images.
 | `secret.c` | B | secret doors and corridors, and searching for them |
 | `feature.c` | B | the furniture: where sinks, thrones and graves stand; sinks and graves |
 | `throne.c` | B | sitting down, and the throne's effects |
+| `trap.c` | B | what a sprung trap does (which square hides which kind is a hash in `nexthack.c`) |
+| `travel.c` | B | `_` travel: the spot picked, then a step a turn down the chase field flooded from it |
 | `classes.c` / `.h` | B | the class picker and starting kits |
 | `spells.c` / `.h` | B | spellbooks and spellcasting |
 | `sfx.c` / `.h` | B | beeper sound effects |
@@ -322,6 +339,19 @@ of Next Layer 2 image modules are dropped. Banking comes from `zpragma-zx128.inc
 far-bank ORGs); `tools/png2scr.py` regenerates the title/victory SCRs from the
 PNG art.
 
+### Building the MSX target
+
+```powershell
+.\build-msx.ps1            # incremental -> nexthackmsx.rom (256 KB)
+.\build-msx.ps1 -Clean     # force a full rebuild
+```
+
+The classic `+msx` target as a MegaROM: the resident half in ROM page 1, the
+banked modules in the 16 KB page-2 window (`banks.json`'s `msx` section, which
+mirrors the 128K bank for bank), BSS and DATA in page 3. `msx_rom_header.asm` is
+the cartridge's header; `src/platform_msx.c` is its platform layer, and
+`tools/png2sc2.py` turns the 128K's SCRs into SCREEN 2 pictures.
+
 ## Run the Next build
 
 Both targets run in the **ZEsarUX** emulator (kept one dir up, in `..\ZEsarUX`).
@@ -365,6 +395,36 @@ only artifact: a snapshot cannot carry the code-banked RAM banks, so a `.sna`
 boots the resident title and then crashes on the first banked call — the build
 used to emit one and no longer does.
 
+## Run the MSX build
+
+**`nexthackmsx.rom` is the distributable**: a 256 KB **ASCII16 MegaROM**, for any
+MSX1 or later with 64 KB of RAM. It is meant to run from a flash cartridge or,
+under Nextor, a ROM loader such as SofaRun; so far it has been tested in
+emulators only — openMSX on nine machines, from C-BIOS to the Gradiente Expert,
+and MAME. In **openMSX**, name the mapper:
+
+```powershell
+openmsx -machine C-BIOS_MSX1_EU -carta nexthackmsx.rom -romtype ASCII16
+```
+
+On a machine with a disk drive the disk ROM boots first, so the title takes a
+few seconds longer to appear.
+
+![NextHack on the MSX: SCREEN 2 with the 128K's 1-bit tiles — a magically mapped first level of blue-and-white brick rooms joined by dotted corridors, red doors, the hero in cyan beside the dog on the up stairs' room, gold, a scroll, a piece of armour and a sword on the floors, under "The level map fills your mind!" and above the green status line.](docs/msx.png)
+
+*The MSX build: the 128K's tiles and viewport on SCREEN 2, here just after a
+scroll of magic mapping on Dlvl 1.*
+
+**A preview.** What the MSX does not do yet:
+
+- **save** — `S` reports that the save failed and the game goes on; the save
+  through the disk ROM is still to come;
+- the **sound effects** (the title theme plays, on the PSG);
+- keyboards other than the **international layout**: the game reads the key
+  matrix itself, so on a machine laid out otherwise (a Brazilian Gradiente
+  Expert, a Japanese machine) a few symbol keys are not where their caps say —
+  on the Expert, `;` (farlook) is one of them.
+
 ## Controls
 
 | Key                       | Action          |
@@ -375,6 +435,7 @@ used to emit one and no longer does.
 | `.` or Space              | wait a turn |
 | `s`                       | search beside you for hidden traps, doors and passages |
 | `R`                       | rest until healed, disturbed, or hungry |
+| `_`                       | travel: pick a seen spot with the cursor, or `<` / `>` for seen stairs, and walk there |
 | `K`                       | kick a locked door in (or a sink) |
 | `#`                       | sit down (on a throne, see what happens) |
 | `;`                       | look around the map (a cursor describes whatever it rests on) |
