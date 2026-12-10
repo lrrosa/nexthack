@@ -89,7 +89,9 @@
 #define MM_DM_CTAB      0x2480  /* DM_CTAB (nexthack.c), 128-aligned         */
 #define MM_ATTR_COL     0x2500  /* platform_msx.c: a Spectrum attribute byte
                                  * -> its SCREEN 2 colour byte, 128 entries  */
-                                /* 0x2580-0x3FFF: free (6784 B)              */
+#define MM_BFX          0x2580  /* sfx.c: the effect being played, rescaled
+                                 * for the MSX's M1 waits (128 B)           */
+                                /* 0x2600-0x3FFF: free (6656 B)              */
 #define MM_FRAMES       0xFC9E  /* JIFFY: the frame count our handler keeps,
                                  * as the BIOS's does (60 or 50 Hz)          */
 

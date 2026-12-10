@@ -24,9 +24,10 @@ the way the 128K draws the ULA (`platform_msx.c`, see its header), so only the
 platform layer is its own -- an `#ifdef __MSX__` in a shared file marks a ZX
 assumption it does not share (the esxDOS, the ULA, the beeper, the AY's ports).
 Phase 2 (2026-11-22) boots it to the title, the attract demo and a game on nine
-emulated machines; still to come: the keyboard's regional layouts, the
-renderer's speed, the save through the BDOS, the sound, and a harness and a
-test on a real Expert. Until then the MSX build is not a release gate, but a
+emulated machines, and since 2026-12-10 it plays the Spectrum's sound
+effects on its key click (Sound, below); still to come: the keyboard's
+regional layouts, the renderer's speed, the save through the BDOS, and a
+harness and a test on a real Expert. Until then the MSX build is not a release gate, but a
 change to shared code should still build there.
 
 **Project status & roadmap:** see `CHANGELOG.md` (one entry per release) and
@@ -477,7 +478,7 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `trap.c` | B | what a sprung trap does (`trap_spring`, 2026-12): the five old kinds and five of NetHack's more -- arrow, squeaky board, magic trap, level teleporter, fire. Which cell hides which kind stays `trap_type`'s (`nexthack.c`) |
 | `travel.c` | B | `_` travel (2026-12): a spot picked with the map cursor, or `<`/`>` for the seen stairs, then a step a turn down the chase field flooded from it (`dist_map_travel`) -- the rest loop's third occupation |
 | `item_int.h` | — | item.c's internals, shared only with the modules split off it (`item_use.c`, `item_wear.c`) and the furniture's: `obj_t`, `inv`, the `O_*` ids and `SL_*` slots, and the `__banked` value API |
-| `sfx.c/.h` | B | beeper sound effects |
+| `sfx.c/.h` | B | beeper sound effects; on the MSX, its own BeepFX player for the key click (see Sound) |
 | `titlegfx0/1/2.c`, `victorygfx0/1/2.c` | B | the Layer 2 title / victory images (generated): 3×16 KB framebuffer thirds const-banked into banks 16/17/18 and 19/20/21 (see Title & victory screens) |
 | `titlepal.c`, `victorypal.c` | B | each image's 9-bit palette, const-banked in `PAGE_22_CODE` next to the code that streams it |
 | `scr.c` | B | **128K only** — unpacks the title/victory SCR screens onto the ULA (resident `lz_expand`); must sit in the same bank as their consts |
@@ -1290,6 +1291,21 @@ tilemap.
 ### Sound (`sfx.c`)
 - Beeper effects via z88dk's `bit_beepfx`. The effects are cycle-timed for 3.5 MHz, so
   `sfx_*` drops the CPU to 3.5 MHz for the effect and restores 28 MHz after.
+- **The MSX plays the same `BEEPFX_*` tables on its key click** (bit 7 of
+  port 0xAA, 2026-12-10), but through its own copy of the player in
+  `sfx.c`, not the library's. z88dk's MSX build toggles mask 158 (0x9E)
+  where its `games.inc` comment says "bit 7 and 5": that is bits 7, 4, 3, 2
+  and 1, and bit 4 is the cassette motor relay, which would chatter at the
+  effect's pitch on a real machine. Its noise also reads the first 8 KB of
+  memory, which on the MSX is our page-0 RAM, so ours reads the resident
+  code at 0x4000-0x5FFF, as the Spectrum's reads its ROM. And the MSX puts
+  a wait state on every M1 cycle: a tone pass is 92 T at 3.58 MHz where the
+  Spectrum's is 79 at 3.5, which would play two semitones flat and 14%
+  long. `play` copies the effect into `MM_BFX` (page 0, 128 B) with every
+  frequency x73/64 and every pass count x7/8 (`bfx_fit`), then plays it
+  with interrupts off. Measured in openMSX on the Expert: 25.70 us a tone
+  pass (92 T exactly), pitch within 0.3% of the Spectrum's nominal and
+  lengths within 2.5%; only bit 7 moves, and the click ends at rest.
 
 ## Memory budget — the constraint to respect (CODE-BANKED architecture)
 The game **broke the 64 KB ceiling by code-banking**. Layout:

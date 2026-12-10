@@ -145,7 +145,7 @@
     "levelgen":      { "code": "CODE_2", "why": "the 128K's BANK_1" },
     "attract":       { "code": "CODE_2", "const": "RODATA_2", "why": "the 128K's BANK_1" },
     "monster_spawn": { "code": "CODE_2", "const": "RODATA_2", "why": "the 128K's BANK_1" },
-    "sfx":           { "code": "CODE_2", "why": "the 128K's BANK_1. Silent on the MSX until its sound (the PSG) is written" },
+    "sfx":           { "code": "CODE_4", "why": "the 128K's BANK_1 until its own BeepFX player (the click bit, the M1 waits' rescale; ~450 B) left that bank 71 B; the MSX's roomiest bank, as trap's. Its tables are the library's, resident" },
     "save":          { "code": "CODE_2", "const": "RODATA_2", "why": "the 128K's BANK_1" },
 
     "nexthack":      { "code": "CODE_3", "const": "RODATA_3", "why": "the 128K's BANK_3: the game core, with classes and spells (colocated)" },

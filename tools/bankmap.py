@@ -164,6 +164,8 @@ def bank5_map(target):
                 (0x0000, 0x100, 'restart vectors', 'the interrupt jump at 0x0038'),
                 (mm('FLAGS', target), 1, 'key latch', 'MM_FLAGS, the handler\'s'),
                 (mm('ATTR_COL', target), 128, 'attr_col', 'attribute -> colour byte'),
+                (mm('BFX', target), const('BFX_SIZE', ['sfx.c']), 'bfx_buf',
+                 'sfx.c: the effect being played'),
             ]
         items += [
             (font, 96 * 8, 'font', fnote),
