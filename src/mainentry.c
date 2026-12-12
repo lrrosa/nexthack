@@ -110,7 +110,11 @@ start_game:
                 key_wait_up();
                 goto start_game;
             }
+#ifdef __MSX__
+            msg("Save failed (disk writable?)");
+#else
             msg("Save failed (SD writable?)");
+#endif
             key_wait_up();
             break;
 

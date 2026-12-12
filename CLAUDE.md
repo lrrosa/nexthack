@@ -24,10 +24,11 @@ the way the 128K draws the ULA (`platform_msx.c`, see its header), so only the
 platform layer is its own -- an `#ifdef __MSX__` in a shared file marks a ZX
 assumption it does not share (the esxDOS, the ULA, the beeper, the AY's ports).
 Phase 2 (2026-11-22) boots it to the title, the attract demo and a game on nine
-emulated machines, and since 2026-12-10 it plays the Spectrum's sound
-effects on its key click (Sound, below); still to come: the keyboard's
-regional layouts, the renderer's speed, the save through the BDOS, and a
-harness and a test on a real Expert. Until then the MSX build is not a release gate, but a
+emulated machines, since 2026-12-10 it plays the Spectrum's sound
+effects on its key click (Sound, below), and since 2026-12-11 it saves to
+disk through the disk ROM's BDOS (Save / restore, below); still to come: the
+keyboard's regional layouts, the renderer's speed, and a harness and a test
+on a real Expert. Until then the MSX build is not a release gate, but a
 change to shared code should still build there.
 
 **Project status & roadmap:** see `CHANGELOG.md` (one entry per release) and
@@ -485,7 +486,7 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `title_scr.c`, `victory_scr.c` | B | **128K only** — the generated SCR images (`tools/png2scr.py`), 6912 B each LZ-packed to ~4 and ~3 KB (1.8), banked consts |
 | `puttile_asm.asm` | R | **128K only** — the ULA cell blits in hand-written Z80 |
 | `esxdetect.asm` | R | **128K only** — probes for a DivMMC/esxDOS before a save is attempted |
-| `platform_msx.c` | R | **MSX only** — SCREEN 2 cell blits (the 128K's `puttile_asm.asm` through the VDP, and `dm_row` in C), the keyboard matrix, our own frame interrupt (JIFFY + the key latch), the page-0 RAM switch (`msx_boot`), and the file stubs until the BDOS save |
+| `platform_msx.c` | R | **MSX only** — SCREEN 2 cell blits (the 128K's `puttile_asm.asm` through the VDP, and `dm_row` in C), the keyboard matrix, our own frame interrupt (JIFFY, the key latch and the disk ROM's timers), the page-0 RAM switch (`msx_boot`), and the save files through the disk ROM's BDOS |
 | `title_sc2.c`, `victory_sc2.c` | B | **MSX only** — generated (`tools/png2sc2.py`) SCREEN 2 pictures: the 128K's SCRs cell for cell (`png2scr.to_scr`), each ZX attribute's ink and paper through `zx2tms` -- the user's choice over a conversion of the art itself, which tinted the stone pink (2026-11-22). 12 KB raw each, with the `__banked` `show_*_scr` that shows each from its own bank |
 | `banked_call.asm` | R | **128K only** — the vendored banking trampoline (the Next uses the SDK's) |
 | `nexthack.c/.h` | B | game-state globals (resident DATA) + rendering, turn step, screens; `.h` declares its `__banked` entry points for `mainentry.c` (and `save.c`'s and `farlook.c`'s) |
@@ -923,6 +924,41 @@ tilemap.
   esxDOS `esx_f_*`). It needs a mounted writable filesystem, which **`run-next.bat`**
   gives for free: ZEsarUX auto-mounts esxDOS onto the .nex's folder, so `S` saves to
   `nexthack.sav` there and the next boot restores it. (No SD image / `hdfmonkey`.)
+- **The MSX saves through the disk ROM's BDOS** (2026-12-11, `platform_msx.c`):
+  the FCB functions at `0xF37D`, page 0 back on the BIOS around each call. A
+  file is gathered in page 2's RAM (`RAMAD2`, behind our banks) and goes out
+  in one block write, comes in with one block read: 3.4 s to save on a
+  floppy, where a sector at a time took 6.6. Two things the disassembled
+  disk ROMs showed and the books do not: **a disk error never returns** to
+  the caller under Disk BASIC (its `DISKVE` handler raises a BASIC error), so
+  `dsk_ready` installs its own, which leaves the kernel as BASIC's does and
+  makes the call fail; and **the disk ROM's motor and disk-change timers run
+  on `H.TIMI`**, which our interrupt handler replaces, so `msx_isr` calls it
+  for 255 frames after every call -- without that, a disk swapped after the
+  boot was written with the first disk's FAT (proven in openMSX: the second
+  disk's files vanished). Proven on DOS1 (Expert DD Plus) and MSX-DOS 2.2
+  (NMS 8245 with its cartridge, 1.4 s to save): save, restore, a damaged
+  file's prompt and a swap; a write-protected disk, an empty drive and a
+  machine with no drive each give "Save failed (disk writable?)" and the
+  game goes on. **Nextor 2.0.1 cannot do it; 3.0.1 can** (openMSX, Sunrise
+  IDE, 2026-12-12). In MSX-DOS 1 mode -- always on a 64 KB MSX1, and on an
+  MSX2 too when a cartridge starts from `H.STKE` -- 2.0.1's kernel reads
+  and writes the FAT and the directory, but hands every file-data sector to
+  the driver with DOS1's `DSKIO` registers untranslated (drive 0 as the
+  device, the media byte F0h as the LUN). A save there says "Save failed"
+  and leaves a 0-byte file, which the next boot offers to delete (the
+  damaged-file prompt), as it does a good save carried onto the card. Not
+  ours: Disk BASIC's own `BSAVE` writes a 0-byte file there too, and
+  smaller pieces change nothing. The same build and the same steps on
+  3.0.1 save and restore on the Expert GPC-1 and the NMS 8245 (0.4 s to
+  save on the IDE), and `BSAVE` writes its 4148 B; no issue or release note
+  says which version between them fixed it. In that mode Nextor maps only
+  FAT12 partitions, 3.0.1 too: a FAT16 one is skipped and the first FAT12
+  one is A:, so a card needs one (up to 32 MB) to save on. Watch HIMEM
+  there: 2.0.1 with its IDE beside the NMS 8245's floppy put it at
+  `0xD23C`, 3.1 KB under the `0xDE77` that `build-msx.ps1`'s RAM guard
+  assumes -- the stack still had ~320 B past its 512 B reserve. 3.0.1 put
+  it at `0xD7D8` there and `0xE40C` on the Expert.
 - Memory budget: the cheap per-level masks scale to every level (`MAXLVL` = 54,
   the 50 floors plus the four mine levels, ~5 bytes/level), but the fog-of-war does **not** — it is a fixed
   `FOV_SLOTS`-entry LRU pool, so RAM is independent of dungeon depth. esxDOS itself

@@ -264,7 +264,11 @@ static void save_refused(uint8_t why)
     } else {
         print_str(1,  6, "This saved game is damaged",   C_WHITE | C_BRIGHT);
         print_str(1,  7, "or cut short and cannot",      C_WHITE | C_BRIGHT);
+#ifdef __MSX__
+        print_str(1, 13, "n keeps it: a disk that",      C_CYAN | C_BRIGHT);
+#else
         print_str(1, 13, "n keeps it: a card that",      C_CYAN | C_BRIGHT);
+#endif
         print_str(1, 14, "misread may read it later.",   C_CYAN | C_BRIGHT);
     }
     print_str(1,  8, "be loaded.",                   C_WHITE | C_BRIGHT);

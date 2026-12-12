@@ -409,6 +409,7 @@ void msx_isr(void) __naked
     push de
     push hl
     in   a, (0x99)              ; the status read acknowledges the interrupt
+    ld   (_isr_st), a           ; for H.TIMI, below
     ld   hl, (0xFC9E)           ; JIFFY, as the BIOS handler counts it
     inc  hl
     ld   (0xFC9E), hl
@@ -448,6 +449,39 @@ isr_and:
 isr_up:
     res  0, (hl)
 isr_out:
+    ld   a, (_dsk_tick)         ; the disk timers still running?
+    or   a
+    jr   z, isr_ret
+    dec  a
+    ld   (_dsk_tick), a
+    ld   (_isr_sp), sp          ; a stack of our own: the frame may have
+    ld   sp, _isr_stk + 64      ; come inside the banked-call trampoline
+    push ix
+    push iy
+    ex   af, af
+    push af
+    exx
+    push bc
+    push de
+    push hl
+    ld   a, (_bios_id)          ; H.TIMI reaches the disk ROM through
+    ld   l, a                   ; CALSLT, which is the BIOS: page 0 is
+    call _p0_select             ; its for the call, interrupts still off
+    ld   a, (_isr_st)
+    call 0xFD9F                 ; H.TIMI, with the VDP status in A
+    ld   a, (_ram_id)
+    ld   l, a
+    call _p0_select
+    pop  hl
+    pop  de
+    pop  bc
+    exx
+    pop  af
+    ex   af, af
+    pop  iy
+    pop  ix
+    ld   sp, (_isr_sp)
+isr_ret:
     pop  hl
     pop  de
     pop  bc
@@ -466,7 +500,7 @@ isr_out:
 #define SLTTBL ((volatile uint8_t *)0xFCC5)    /* each slot's secondary reg */
 #define H_STKE ((volatile uint8_t *)0xFEDA)    /* the hook we started from  */
 
-static uint8_t bios_id, ram_id;
+static uint8_t bios_id, ram_id, cart_id, rom2_id;   /* page 0 BIOS, page 0 RAM, our ROM in pages 1, 2 */
 
 static uint8_t in_a8(void) __naked
 {
@@ -608,6 +642,8 @@ static void refuse(const char *s)
 void msx_boot(void)
 {
     H_STKE[0] = 0xC9;                   /* the hook brought us here: never again */
+    cart_id = slot_of_page(1);          /* for the disk error handler (d_tramp) */
+    rom2_id = slot_of_page(2);          /* and our banks, which the disk calls move */
     if (!p0_find())
         refuse("NextHack needs an MSX with 64 KB of RAM.");
     __asm__("di");
@@ -620,26 +656,352 @@ void msx_boot(void)
 }
 
 /* ======================================================================
- * Save files. The disk ROM's BDOS is the save phase's (proto/msx proved it
- * through FCBs, page 0 swapped back to the BIOS around each call); until
- * then the MSX has no disk, as a 128K without a DivMMC has none, and every
- * file op fails cleanly.
- * ====================================================================== */
+ * Save files, through the disk ROM's BDOS (2026-12-11). The FCB functions
+ * at 0xF37D, as proto/msx/disk.c proved them: they are the same on every
+ * disk ROM, DOS1's included. Page 0 goes back to the BIOS around each call
+ * (bdos()), since the disk ROM calls it. Records are one byte long, so the
+ * file is exactly as long as what was written, and a random block read
+ * reports exactly what it found.
+ *
+ * A FILE GOES OUT IN ONE CALL, from page 2's RAM. Our ROM's banks hide it
+ * (RAMAD2 names it; dsk_ready tries it once), and 16 KB holds any file of
+ * ours whole. file_write gathers the file there and file_close writes it
+ * with one block write; file_open reads it all in with one block read, and
+ * file_read hands it out. The disk sets the pace, not the calls: a sector
+ * buffer in page 3 cost a DSKIO per sector, ~0.45 s each (most of a turn
+ * of the disk lost between two), 6.6 s a save; one block hands DOS1 the
+ * whole sectors in one DSKIO, eight from the DTA, and the tail through its
+ * own buffer: 3.4 s, and 3.6 to load (Expert DD Plus, openMSX). During
+ * a call page 2 holds that RAM (the DTA), page 1 the disk ROM and page 0
+ * the BIOS, so the FCB lives in page 3, and no file_* pointer may point
+ * into page 2 (off_page2; a write from there fails the save).
+ *
+ * Read out of the disk ROM itself (the Expert DD Plus's, the NMS 8245's and
+ * a generic Microsoft one disassemble to the same kernel), two things the
+ * books leave out decide the rest:
+ *
+ * A DISK ERROR NEVER COMES BACK. The kernel calls the handler DISKVE names
+ * (0xF323, a pointer to a pointer) and on "abort" jumps through 0xF1E6,
+ * which Disk BASIC leaves at 0: it never aborts, its handler raises a BASIC
+ * error instead ("Disk offline"), and that would be the end of the game. So
+ * dsk_ready puts ours in, a few bytes of code in page 3 (d_tramp: page 1 is
+ * the disk ROM's while it runs), which does what BASIC's does and leaves:
+ * it puts our ROM back in page 1 through ENASLT, the stack back where
+ * bdos_call left it, and bdos returns 0xFF. The kernel is abandoned
+ * mid-call exactly as BASIC abandons it, which DOS1 is built for. BREAKV
+ * (0xF325), its CTRL-STOP vector, gets the same handler.
+ *
+ * THE DISK ROM'S TIMERS RUN ON H.TIMI, which our interrupt handler replaces
+ * with the BIOS's: the motor-off count and the two disk-change counts are
+ * decremented there, a frame at a time. Left alone, the drive would spin
+ * for good after the first access, and worse, DSKCHG would read its
+ * frozen count as "not changed" for good: a disk swapped after the boot's
+ * look for a save would be written with the first disk's FAT. So for 255
+ * frames after every call (dsk_tick) msx_isr calls H.TIMI, with page 0 on
+ * the BIOS for the CALSLT in it, as the BIOS's own handler would: every one
+ * of those counts is a byte, so by then each has run out.
+ *
+ * Proven on DOS1, MSX-DOS 2.2 and Nextor 3.0.1. NEXTOR 2.0.1 IN MSX-DOS 1
+ * MODE (an MSX1's only mode, and an MSX2's when a cartridge starts from
+ * H.STKE) cannot: its kernel passes every file-data sector to the driver
+ * with DOS1's DSKIO registers untranslated, and the driver refuses it
+ * (C = 0x0C/0x0D here). Disk BASIC's BSAVE fails the same way, and pieces
+ * smaller than a sector changed nothing, so the failure is left to take the
+ * paths above; 3.0.1 does the same calls right. */
+
+#define H_PHYD (*(volatile uint8_t *)0xFFA7)    /* RET (0xC9): no disk ROM */
+#define DISKVE (*(volatile uint16_t *)0xF323)   /* -> -> the disk error handler */
+#define BREAKV (*(volatile uint16_t *)0xF325)   /* -> -> the CTRL-STOP handler  */
+
+#define F_OPEN   0x0F
+#define F_CLOSE  0x10
+#define F_DELETE 0x13
+#define F_CREATE 0x16
+#define F_SETDTA 0x1A
+#define F_WRBLK  0x26
+#define F_RDBLK  0x27
+
+#define STAGE     ((uint8_t *)0x8000)  /* page 2's RAM, behind our ROM's banks */
+#define STAGE_MAX 0x4000u
+#define RAMAD2    (*(volatile uint8_t *)0xF343)   /* the disk ROM's: its slot */
 
 uint8_t  file_bad;
 uint16_t file_len, file_sum;
 
-uint8_t file_create(const char *name) { (void)name; return FILE_ERR; }
-uint8_t file_open(const char *name)   { (void)name; return FILE_ERR; }
-void file_write(uint8_t h, const void *src, uint16_t n)
+uint8_t  dsk_tick;                  /* frames of H.TIMI still owed (msx_isr) */
+uint8_t  isr_st;                    /* the VDP status msx_isr read           */
+uint16_t isr_sp;                    /* msx_isr's caller's stack               */
+uint8_t  isr_stk[64];               /* and its own, for H.TIMI's CALSLT       */
+uint8_t  dsk_err;                   /* the last disk error's C, for a test    */
+
+static uint8_t  bd_c, bd_a, d_dead, d_ok, ram2_id;
+static uint16_t bd_de, bd_hl, bd_sp;
+static uint8_t  fcb[37];            /* page 3: the disk ROM can see it */
+static uint8_t  d_tramp[18];
+static uint16_t d_len, d_pos;       /* bytes staged; the next to hand out */
+static uint8_t  d_mode;             /* 1 writing, 2 reading */
+
+/* Put page 2 on slot `id`, as p0_select does page 0. Interrupts off. */
+static void p2_select(uint8_t id) __naked __z88dk_fastcall
 {
-    (void)h; (void)src; (void)n;
-    file_bad = 1;
+    __asm
+    ld   c, l                   ; C = slot ID
+    ld   a, c
+    and  3
+    ld   d, a                   ; D = primary slot
+    bit  7, c
+    jr   z, p2s_prim
+    in   a, (0xA8)
+    ld   b, a                   ; B = primary register, to put back
+    and  0x3F
+    ld   e, a
+    ld   a, d
+    rrca
+    rrca                        ; primary << 6: page 3
+    or   e
+    out  (0xA8), a              ; page 3 -> the target slot
+    ld   a, (0xFFFF)
+    cpl                         ; reads back inverted
+    and  0xCF
+    ld   e, a
+    ld   a, c
+    add  a, a
+    add  a, a                   ; the subslot, bits 2-3 -> 4-5
+    and  0x30
+    or   e
+    ld   (0xFFFF), a            ; its page 2 -> that subslot
+    ld   e, a
+    ld   a, b
+    out  (0xA8), a              ; page 3 home
+    ld   hl, 0xFCC5             ; keep SLTTBL[primary] true for the BIOS
+    ld   a, l
+    add  a, d
+    ld   l, a
+    ld   (hl), e
+p2s_prim:
+    ld   a, d
+    rlca
+    rlca
+    rlca
+    rlca                        ; primary << 4: page 2
+    ld   d, a
+    in   a, (0xA8)
+    and  0xCF
+    or   d
+    out  (0xA8), a
+    ret
+    __endasm;
 }
-uint16_t file_read(uint8_t h, void *dst, uint16_t n)
+
+static void stage(uint8_t on)       /* page 2: its RAM, or our ROM back */
 {
-    (void)h; (void)dst; (void)n;
+    __asm__("di");
+    p2_select(on ? ram2_id : rom2_id);
+    __asm__("ei");
+}
+
+static void bdos_call(void) __naked
+{
+    __asm
+    push ix
+    push iy
+    ld   a, (_bd_c)
+    ld   c, a
+    ld   de, (_bd_de)
+    ld   hl, (_bd_hl)
+    ld   (_bd_sp), sp
+    call 0xF37D
+    ld   (_bd_a), a
+    ld   (_bd_hl), hl
+bd_back:
+    pop  iy
+    pop  ix
+    ret
+    __endasm;
+}
+
+/* Where d_tramp comes back to, our ROM in page 1 again (and interrupts off,
+ * as ENASLT leaves them): the stack as bdos_call had it, a failure. */
+static void bd_abort(void) __naked
+{
+    __asm
+    ld   sp, (_bd_sp)
+    ld   a, 1
+    ld   (_d_dead), a
+    ld   a, 0xFF
+    ld   (_bd_a), a
+    ld   hl, 0
+    ld   (_bd_hl), hl
+    jp   bd_back
+    __endasm;
+}
+
+/* A BDOS call with DE and HL in; A comes back, and HL in bd_hl */
+static uint8_t bdos(uint8_t c, const void *de, uint16_t hl)
+{
+    bd_c = c;
+    bd_de = (uint16_t)de;
+    bd_hl = hl;
+    __asm__("di");
+    p0_select(bios_id);
+    p2_select(ram2_id);             /* STAGE is the DTA */
+    __asm__("ei");
+    bdos_call();
+    __asm__("di");
+    p0_select(ram_id);
+    p2_select(rom2_id);
+    __asm__("ei");
+    dsk_tick = 255;
+    return bd_a;
+}
+
+static uint8_t dsk_ready(void)
+{
+    uint8_t *t = d_tramp;
+    if (H_PHYD == 0xC9)
+        return 0;
+    if (!d_ok) {                    /* RAMAD2 is RAM? (2: no, so no disk) */
+        volatile uint8_t *m = STAGE;
+        ram2_id = RAMAD2;
+        d_ok = 2;
+        stage(1);
+        *m = 0xA5;
+        if (*m == 0xA5) {
+            *m = 0x5A;
+            if (*m == 0x5A)
+                d_ok = 1;
+        }
+        stage(0);
+    }
+    if (d_ok != 1)
+        return 0;
+    if (DISKVE != (uint16_t)t) {
+        *(uint16_t *)(t + 0) = (uint16_t)(t + 4);   /* what DISKVE points at */
+        *(uint16_t *)(t + 2) = (uint16_t)(t + 4);   /* and BREAKV            */
+        t[4] = 0x79;                                /* ld a,c                */
+        t[5] = 0x32;                                /* ld (dsk_err),a        */
+        *(uint16_t *)(t + 6) = (uint16_t)&dsk_err;
+        t[8] = 0x3E;  t[9] = cart_id;               /* ld a,<our slot>       */
+        t[10] = 0x26; t[11] = 0x40;                 /* ld h,0x40: page 1     */
+        t[12] = 0xCD; t[13] = 0x24; t[14] = 0x00;   /* call ENASLT           */
+        t[15] = 0xC3;                               /* jp bd_abort           */
+        *(uint16_t *)(t + 16) = (uint16_t)bd_abort;
+        DISKVE = (uint16_t)t;
+        BREAKV = (uint16_t)(t + 2);
+    }
+    d_dead = 0;
+    return 1;
+}
+
+/* "nexthack.sav" -> "NEXTHACKSAV", the FCB's 8+3, blank-padded */
+static void fcb_name(const char *s)
+{
+    uint8_t i = 0, c;
+    memset(fcb, 0, sizeof fcb);
+    memset(fcb + 1, ' ', 11);
+    while ((c = (uint8_t)*s++) != 0 && c != '.')
+        if (i < 8) fcb[1 + i++] = c >= 'a' && c <= 'z' ? c - 32 : c;
+    for (i = 8; c && (c = (uint8_t)*s++) != 0 && i < 11; ++i)
+        fcb[1 + i] = c >= 'a' && c <= 'z' ? c - 32 : c;
+}
+
+/* An open FCB reads and writes one-byte records from the first, at STAGE */
+static void fcb_rec1(void)
+{
+    fcb[14] = 1;
+    fcb[15] = 0;
+    fcb[33] = fcb[34] = fcb[35] = fcb[36] = 0;
+    bdos(F_SETDTA, STAGE, 0);
+    d_len = d_pos = 0;
+}
+
+/* Is [a, a+n) clear of page 2? Only RAM elsewhere is ever staged. */
+static uint8_t off_page2(const void *a, uint16_t n)
+{
+    uint16_t lo = (uint16_t)a;
+    return lo >= 0xC000 || (uint32_t)lo + n <= 0x8000;
+}
+
+uint8_t file_create(const char *name)
+{
+    if (!dsk_ready())
+        return FILE_ERR;
+    fcb_name(name);
+    if (bdos(F_CREATE, fcb, 0))
+        return FILE_ERR;
+    fcb_rec1();
+    d_mode = 1;
     return 0;
 }
-void file_close(uint8_t h)          { (void)h; }
-void file_remove(const char *name)  { (void)name; }
+
+/* The whole file comes in at once: one block read, the sectors in as few
+ * DSKIOs as the kernel can make them. A file past 16 KB is not one of ours,
+ * and its first 16 KB fail the trailer's sum. */
+uint8_t file_open(const char *name)
+{
+    if (!dsk_ready())
+        return FILE_ERR;
+    fcb_name(name);
+    if (bdos(F_OPEN, fcb, 0))
+        return FILE_ERR;
+    fcb_rec1();
+    bdos(F_RDBLK, fcb, STAGE_MAX);  /* 1 at the end of the file: expected */
+    d_len = bd_hl;
+    d_mode = 2;
+    return 0;
+}
+
+void file_write(uint8_t h, const void *src, uint16_t n)
+{
+    const uint8_t *s = (const uint8_t *)src;
+    uint16_t i;
+    (void)h;
+    for (i = 0; i < n; i++)
+        file_sum += s[i];
+    file_len += n;
+    if (!off_page2(src, n) || n > STAGE_MAX - d_len) {
+        file_bad = 1;
+        return;
+    }
+    stage(1);
+    memcpy(STAGE + d_len, s, n);
+    stage(0);
+    d_len += n;
+}
+
+uint16_t file_read(uint8_t h, void *dst, uint16_t n)
+{
+    (void)h;
+    if (n > d_len - d_pos)
+        n = d_len - d_pos;
+    if (!off_page2(dst, n))
+        return 0;
+    stage(1);
+    memcpy(dst, STAGE + d_pos, n);
+    stage(0);
+    d_pos += n;
+    file_len += n;
+    return n;
+}
+
+/* A write goes out here, all of it in one block write. */
+void file_close(uint8_t h)
+{
+    (void)h;
+    if (d_mode == 1) {
+        if (d_len && !d_dead && (bdos(F_WRBLK, fcb, d_len) || bd_hl != d_len))
+            file_bad = 1;
+        if (d_dead || bdos(F_CLOSE, fcb, 0))
+            file_bad = 1;
+    } else if (d_mode == 2 && !d_dead)
+        bdos(F_CLOSE, fcb, 0);
+    d_mode = 0;
+}
+
+void file_remove(const char *name)
+{
+    if (!dsk_ready())
+        return;
+    fcb_name(name);
+    bdos(F_DELETE, fcb, 0);
+}
