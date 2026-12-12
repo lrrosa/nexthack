@@ -247,8 +247,14 @@ python .claude/skills/zrcp-verify/mameprof.py "$($r.Dir)\log.txt" zx128
 ## The MSX in openMSX (`openmsx.ps1`)
 
 The MSX port (`nexthackmsx.rom`, `build-msx.ps1`) runs in openMSX, headless --
-no window, no sound, unthrottled -- from a home folder of its own under
-`%TEMP%\nexthack-openmsx`, so the user's openMSX settings are never touched.
+no window in sight, no sound, unthrottled -- from a home folder of its own
+under `%TEMP%\nexthack-openmsx`, so the user's openMSX settings are never
+touched. **openMSX 21 opens its (ImGui) window even with `renderer none`**,
+and `-WindowStyle Hidden` does not hide it: its windows came to the front of
+the user's during a batch (2026-12-12). So every openMSX is started on a
+desktop of its own that nobody sees (`hiddendesk.ps1`: `Start-Hidden`, and
+`Get-HiddenWindows` to list what a process opened there). Anything else that
+launches openMSX must go through it too.
 A first harness, not yet zrcp.ps1's equal (the MSX's is a later phase):
 
 ```powershell
@@ -260,9 +266,9 @@ $s = 'G:\nethackNext\port\.claude\skills\zrcp-verify\openmsx.ps1'
   `type`, which follows the machine's layout) or, as `@row,mask`, pressed at
   that matrix position (the same key on every layout: `@2,64` A, `@8,1` SPACE,
   `@8,16` LEFT, `@7,128` RETURN; `+` joins a chord: `@6,1+1,4` is SHIFT and
-  `-`, the game's `_` -- what a test on a non-international machine needs,
-  since `type` follows that machine's layout and the game's table does not
-  yet), or, as `=ADDR:v,v,...`, poked into the
+  `-`, the international `_`; the game follows each machine's layout since
+  2026-12-12, so `type` and the game agree, and a matrix position types
+  what that machine's BIOS says), or, as `=ADDR:v,v,...`, poked into the
   CPU's view of memory (decimal values, the address decimal or `0x`; page 0
   is the game's RAM, so `=6240:13,0,0,0,0,1` is a scroll of magic mapping in
   the MSX's `inv[]`, `MM_INV`) -- `-After` seconds apart; then `-Out` gets
@@ -327,10 +333,11 @@ under `<OutDir>\msx-roms` from the openMSX system ROMs, found by SHA1 (the
 zrcp-verify openMSX folder, else the zip `$env:NEXTHACK_MSX_ROMZIP` names),
 and MAME finds the ASCII16 mapper by itself. Its frames are 60 a second. What
 differs from the Spectrums:
-- **Keys go in as matrix positions**, read out of `platform_msx.c`'s
-  `keys[2][88]` by `fuzzcfg.py`, and held 5 frames (a shifted one as a chord
-  with row 6 bit 0) -- the MSX's natural keyboard is a layout, the game reads
-  the international matrix.
+- **Keys go in as matrix positions**, read at the first key out of the
+  table the game itself built at boot from the machine's BIOS (`MM_KEYS`,
+  page 0: 88 keys plain, then 88 with SHIFT; `keyboard_msx.c`), and held 5
+  frames (a shifted one as a chord with row 6 bit 0) -- so on the Expert's
+  Brazilian layout the fuzzer types what the game decodes there.
 - **The main wait is found by `getkey_rpt`'s return address**, not the PC: the
   MSX polls inside `msx_inkey`/`kb_row`, so the PC is rarely in `getkey_rpt`
   itself. The oracle reads SCREEN 2 through the VDP's `vram` space (pattern

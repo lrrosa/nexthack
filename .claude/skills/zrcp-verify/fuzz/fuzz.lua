@@ -86,11 +86,28 @@ for _, port in pairs(m.ioport.ports) do
     elseif first and #first == 1 then keyfield[first] = f end
   end
 end
--- MSX: the fuzzer presses the matrix position the game decodes
--- (platform_msx.c keys[][], cfg.keymatrix: code -> row, bit, shift), whatever
--- the emulated keyboard's layout: MAME's natural keyboard would type the
--- Expert's Brazilian symbols, which the game's international table reads as
--- other keys. MAME's :KEYn port is matrix row n, a field per bit.
+-- MSX: the fuzzer presses the matrix position the game decodes, as the game
+-- itself decodes it: the 176 bytes at cfg.keys (MM_KEYS, page 0), which the
+-- boot built from the machine's own BIOS (keyboard_msx.c, kb_build) -- plain
+-- then with SHIFT, 88 keys each. The first place in matrix order that types
+-- a code, unshifted before shifted, is the key msx_inkey returns for it.
+-- MAME's natural keyboard would type through the BIOS, which the game never
+-- calls. MAME's :KEYn port is matrix row n, a field per bit.
+local keymatrix = nil
+local function msx_keymatrix()
+  local km, n = {}, 0
+  for shift = 0, 1 do
+    for i = 0, 87 do
+      local c = r8(cfg.keys + shift * 88 + i)
+      if c ~= 0 and not km[c] then km[c] = { i // 8, i % 8, shift }; n = n + 1 end
+    end
+  end
+  -- page 0 is the game's RAM from msx_boot on: a table without its letters
+  -- was read too early (or not built), so try again at the next key
+  for c = 97, 122 do if not km[c] then return nil end end
+  L(string.format("MSX keys: %d codes from the game's table at %04X", n, cfg.keys))
+  return km
+end
 local mkey = {}
 if MSX then
   for r = 0, 10 do
@@ -131,7 +148,8 @@ local function send(k)
   trace_key(k)
   last_key_t = m.time:as_double()
   if MSX then
-    local e = cfg.keymatrix[k:byte()]
+    keymatrix = keymatrix or msx_keymatrix()
+    local e = keymatrix and keymatrix[k:byte()]
     local f = e and mkey[e[1] * 8 + e[2]]
     if not f then L(string.format("no MSX key for %q", k)) return end
     f:set_value(1)

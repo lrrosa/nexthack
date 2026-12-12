@@ -91,7 +91,10 @@
                                  * -> its SCREEN 2 colour byte, 128 entries  */
 #define MM_BFX          0x2580  /* sfx.c: the effect being played, rescaled
                                  * for the MSX's M1 waits (128 B)           */
-                                /* 0x2600-0x3FFF: free (6656 B)              */
+#define MM_KEYS         0x2600  /* platform_msx.c: what each of the 88 keys
+                                 * types, plain then with SHIFT (176 B), as
+                                 * the machine's own BIOS decodes it         */
+                                /* 0x26B0-0x3FFF: free (6480 B)              */
 #define MM_FRAMES       0xFC9E  /* JIFFY: the frame count our handler keeps,
                                  * as the BIOS's does (60 or 50 Hz)          */
 

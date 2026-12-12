@@ -219,6 +219,10 @@ void msx_wait_nokey(void);
 void msx_boot(void);              /* page 0 -> RAM with our interrupt handler,
                                    * then SCREEN 2; from tm_init, before
                                    * anything touches a page-0 buffer */
+/* ---- keyboard_msx.c ---- */
+void kb_build(uint8_t *k) __banked;   /* the machine's layout, from its BIOS:
+                                   * 88 keys plain then shifted (176 B), for
+                                   * MM_KEYS; while the BIOS is in page 0 */
 void vdp_cls(void);               /* every cell blank, black on black */
 /* A SCREEN 2 picture (tools/png2sc2.py): 6144 pattern bytes and 6144 colour
  * bytes in the cell-by-cell layout the renderer keeps. Called from the bank

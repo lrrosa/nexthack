@@ -159,6 +159,7 @@
     "travel":        { "code": "CODE_4", "const": "RODATA_4", "why": "not the 128K's BANK_7 (the MSX's bank 6, ~1.4 KB free): bank 4 has ~7.8 KB, the 128K's SCRs being the MSX's banks 7 and 8" },
     "trap":          { "code": "CODE_4", "const": "RODATA_4", "why": "the MSX's roomiest bank (~6.3 KB left with it); the 128K's is BANK_6, which is the MSX's bank 5" },
     "secret":        { "code": "CODE_4", "const": "RODATA_4", "why": "the 128K's BANK_4" },
+    "keyboard_msx":  { "code": "CODE_4", "const": "RODATA_4", "why": "MSX only: the machine's keyboard layout, read out of its BIOS once at boot (kb_build, from the resident msx_boot) -- ~750 B the resident half need not hold. The MSX's roomiest bank" },
 
     "nexthack_lvl":  { "code": "CODE_5", "const": "RODATA_5", "why": "the 128K's BANK_6" },
     "levelfov":      { "code": "CODE_5", "why": "the 128K's BANK_6" },

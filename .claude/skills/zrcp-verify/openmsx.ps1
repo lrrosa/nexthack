@@ -2,7 +2,8 @@
 #
 #   & openmsx.ps1 [-Machine C-BIOS_MSX1_BR] [-Seconds 12] [-Keys 'a'] [-After 3]
 #
-# openMSX runs with no window, no sound and no throttle (renderer none, mute),
+# openMSX runs with no window in sight, no sound and no throttle (renderer
+# none, mute, and a desktop nobody sees: hiddendesk.ps1),
 # from a home/user-data folder of its own under %TEMP%, so the user's openMSX
 # settings are never read or written. Machines other than C-BIOS need their
 # system ROMs in <UserData>\share\systemroms (openMSX finds them by SHA1).
@@ -48,7 +49,10 @@ $env:NH_AFTER = "$After"
 $rom = (Resolve-Path $Rom).Path
 $args = @('-machine', $Machine, '-carta', $rom, '-romtype', 'ASCII16',
           '-script', (Join-Path $PSScriptRoot 'openmsx.tcl'))
-$p = Start-Process -FilePath $OpenMSX -ArgumentList $args -PassThru -WindowStyle Hidden
+# On a desktop of its own: openMSX 21 opens its (ImGui) window even with
+# renderer none, and -WindowStyle Hidden does not hide it (hiddendesk.ps1).
+. (Join-Path $PSScriptRoot 'hiddendesk.ps1')
+$p = Start-Hidden $OpenMSX $args
 if (-not $p.WaitForExit($TimeoutSec * 1000)) {
     $p.Kill(); throw "openMSX did not finish in $TimeoutSec s"
 }

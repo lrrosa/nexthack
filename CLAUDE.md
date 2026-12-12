@@ -26,9 +26,10 @@ assumption it does not share (the esxDOS, the ULA, the beeper, the AY's ports).
 Phase 2 (2026-11-22) boots it to the title, the attract demo and a game on nine
 emulated machines, since 2026-12-10 it plays the Spectrum's sound
 effects on its key click (Sound, below), and since 2026-12-11 it saves to
-disk through the disk ROM's BDOS (Save / restore, below); still to come: the
-keyboard's regional layouts, the renderer's speed, and a harness and a test
-on a real Expert. Until then the MSX build is not a release gate, but a
+disk through the disk ROM's BDOS (Save / restore, below); since 2026-12-12
+it types on each machine's own keyboard layout, read out of its BIOS at boot
+(`keyboard_msx.c`); still to come: the renderer's speed, and a harness and a
+test on a real Expert. Until then the MSX build is not a release gate, but a
 change to shared code should still build there.
 
 **Project status & roadmap:** see `CHANGELOG.md` (one entry per release) and
@@ -72,6 +73,10 @@ save/restore works with no SD image (the old `run-sd.bat`, now removed).
 machines under `%TEMP%\nexthack-openmsx\share\systemroms`): it types keys or
 presses matrix positions, then dumps VRAM, memory and a `screen.png`. Give a
 machine with a disk drive ~14 s to reach the title -- its disk ROM boots first.
+**openMSX 21 opens its window even with `renderer none`**, in front of the
+user's work, so every openMSX starts on a hidden desktop of its own (the
+skill's `hiddendesk.ps1`, 2026-12-12): launch it through that, never with
+`Start-Process`.
 
 The scripts set `ZCCCFG`/`PATH` (to `..\z88dk`), write each stale module's
 text-packed copy into `src/txt/<target>/` (`tools/txtpack.py encode-dir`, see
@@ -486,7 +491,8 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `title_scr.c`, `victory_scr.c` | B | **128K only** — the generated SCR images (`tools/png2scr.py`), 6912 B each LZ-packed to ~4 and ~3 KB (1.8), banked consts |
 | `puttile_asm.asm` | R | **128K only** — the ULA cell blits in hand-written Z80 |
 | `esxdetect.asm` | R | **128K only** — probes for a DivMMC/esxDOS before a save is attempted |
-| `platform_msx.c` | R | **MSX only** — SCREEN 2 cell blits (the 128K's `puttile_asm.asm` through the VDP, and `dm_row` in C), the keyboard matrix, our own frame interrupt (JIFFY, the key latch and the disk ROM's timers), the page-0 RAM switch (`msx_boot`), and the save files through the disk ROM's BDOS |
+| `platform_msx.c` | R | **MSX only** — SCREEN 2 cell blits (the 128K's `puttile_asm.asm` through the VDP, and `dm_row` in C), the keyboard matrix (read through `MM_KEYS`, the layout table `keyboard_msx.c` builds), our own frame interrupt (JIFFY, the key latch and the disk ROM's timers), the page-0 RAM switch (`msx_boot`), and the save files through the disk ROM's BDOS |
+| `keyboard_msx.c` | B | **MSX only** — the machine's own keyboard layout (2026-12-12): `kb_build`, from `msx_boot` while the BIOS is still in page 0, finds the BIOS's 48+48-byte table for rows 0-5 by its shape (the 26 letters with their capitals 48 on, the ten digits among the first 16 keys) and its keypad bytes after the codes of rows 7-8, and keeps their printable ASCII; a Japanese BIOS (the Korean ones too) works the Latin keys out in code, so the ID byte's JP nibble gives the JIS layout. The ID byte alone cannot choose: the Expert and the Russian Yamaha call themselves international. Proven on 36 openMSX machines of every keyboard type: the table types, key for key, what each BIOS types (but the Arabic machines, which boot in Arabic, and the Hotbits' boot-time CAPS LOCK: the game reads SHIFT alone) |
 | `title_sc2.c`, `victory_sc2.c` | B | **MSX only** — generated (`tools/png2sc2.py`) SCREEN 2 pictures: the 128K's SCRs cell for cell (`png2scr.to_scr`), each ZX attribute's ink and paper through `zx2tms` -- the user's choice over a conversion of the art itself, which tinted the stone pink (2026-11-22). 12 KB raw each, with the `__banked` `show_*_scr` that shows each from its own bank |
 | `banked_call.asm` | R | **128K only** — the vendored banking trampoline (the Next uses the SDK's) |
 | `nexthack.c/.h` | B | game-state globals (resident DATA) + rendering, turn step, screens; `.h` declares its `__banked` entry points for `mainentry.c` (and `save.c`'s and `farlook.c`'s) |

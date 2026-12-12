@@ -203,35 +203,9 @@ else:
 if target == 'msx':
     b5['attr_col'] = bankmap.mm('ATTR_COL', target)   # attribute -> SCREEN 2 colour byte
     b5['frames'] = bankmap.mm('FRAMES', target)       # JIFFY: the control watchpoint
-
-
-def keymatrix():
-    """platform_msx.c's keys[2][88]: char code -> [row, bit, shift], the first
-    place in matrix order that types it, unshifted before shifted -- the key
-    msx_inkey returns for it."""
-    text = open(os.path.join(src, 'platform_msx.c'), encoding='utf-8').read()
-    m = re.search(r'keys\[2\]\[88\]\s*=\s*\{\s*\{(.*?)\}\s*,\s*\{(.*?)\}\s*\};', text, re.S)
-    if not m:
-        sys.exit('fuzzcfg: keys[2][88] not found in platform_msx.c')
-    halves = []
-    for body in m.groups():
-        body = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
-        vals = []
-        for tok in re.findall(r"'(?:\\.|[^'])'|\d+", body):
-            if tok.startswith("'"):
-                ch = tok[1:-1]
-                vals.append(ord(ch[1]) if ch.startswith('\\') else ord(ch))
-            else:
-                vals.append(int(tok))
-        if len(vals) != 88:
-            sys.exit('fuzzcfg: %d keys in a half of keys[2][88], not 88' % len(vals))
-        halves.append(vals)
-    km = {}
-    for shift, vals in enumerate(halves):
-        for i, c in enumerate(vals):
-            if c and c not in km:
-                km[c] = [i // 8, i % 8, shift]
-    return km
+    # what each key types, as the game built it at boot from the machine's
+    # own BIOS (keyboard_msx.c, kb_build): fuzz.lua reads it out of page 0
+    b5['keys'] = bankmap.mm('KEYS', target)
 
 
 def lua(v):
@@ -271,8 +245,6 @@ cfg = {
     'cursor': [need_sym('_cursor_pick') & 0xFFFF, func_end('_cursor_pick') & 0xFFFF],
 }
 cfg.update(b5)
-if target == 'msx':
-    cfg['keymatrix'] = keymatrix()
 with open(out, 'w') as f:
     f.write('return ' + lua(cfg) + '\n')
 print('guard ranges:')
@@ -281,5 +253,5 @@ for lo, hi, lb in guard:
 print('idle', ['%04X-%04X' % r for r in idle], 'main', '%04X-%04X' % main_idle)
 print('inv %04X dug_pool %04X fov_pool %04X  sizes %s' % (b5['inv'], b5['dug_pool'], b5['fov_pool'], sizes))
 if target == 'msx':
-    print('keys', len(cfg['keymatrix']), 'attr_col %04X' % b5['attr_col'])
+    print('keys %04X attr_col %04X' % (b5['keys'], b5['attr_col']))
 print('mon tiles', len(mon), 'syms', len(S), 'objs', len(objs), 'pal2', pal2, '0x%02X' % pal2_attr)

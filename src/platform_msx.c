@@ -338,50 +338,33 @@ static uint8_t kb_row(uint8_t r) __naked __z88dk_fastcall
     __endasm;
 }
 
-/* The international matrix, row by row, bit 0 first: what each key types,
- * plain and with SHIFT, as the game's codes -- the ZX's in_inkey's, so the
- * cursor keys are 8 (left) 9 (right) 10 (down) 11 (up), ENTER 13, DEL and BS
- * 12. 0: no key the game reads (the modifiers, the function keys, the dead
- * key). Rows 9 and 10 are the numeric keypad, where a machine has one.
- * Regional layouts are the keyboard phase's. */
-static const uint8_t keys[2][88] = { {
-    '0', '1', '2', '3', '4', '5', '6', '7',
-    '8', '9', '-', '=', '\\', '[', ']', ';',
-    '\'', '`', ',', '.', '/', 0, 'a', 'b',
-    'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j',
-    'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r',
-    's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
-    0, 0, 0, 0, 0, 0, 0, 0,                 /* SHIFT CTRL GRAPH CAPS CODE F1-F3 */
-    0, 0, 27, 0, 0, 12, 0, 13,              /* F4 F5 ESC TAB STOP BS SELECT RET */
-    ' ', 0, 0, 12, 8, 11, 10, 9,            /* SPC HOME INS DEL < ^ v >         */
-    '*', '+', '/', '0', '1', '2', '3', '4',
-    '5', '6', '7', '8', '9', '-', ',', '.'
-}, {
-    ')', '!', '@', '#', '$', '%', '^', '&',
-    '*', '(', '_', '+', '|', '{', '}', ':',
-    '"', '~', '<', '>', '?', 0, 'A', 'B',
-    'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J',
-    'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R',
-    'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 27, 0, 0, 12, 0, 13,
-    ' ', 0, 0, 12, 8, 11, 10, 9,
-    '*', '+', '/', '0', '1', '2', '3', '4',
-    '5', '6', '7', '8', '9', '-', ',', '.'
-} };
+/* What each of the 88 keys types, plain then with SHIFT (MM_KEYS, page 0):
+ * the machine's own layout, read out of its BIOS at boot (keyboard_msx.c,
+ * kb_build), as the game's codes -- the ZX's in_inkey's, so the cursor keys
+ * are 8 (left) 9 (right) 10 (down) 11 (up), ENTER 13, DEL and BS 12. 0: no
+ * key the game reads. */
+#define keys ((const uint8_t *)MM_KEYS)
 
 /* The key down now, 0 for none: the first in matrix order that types
- * something, SHIFT applied. */
+ * something, SHIFT applied. SHIFT (row 6 bit 0) is read once a key is seen
+ * down, not before the scan: a key and SHIFT that go down together --
+ * openMSX's `type` does it, and fingers nearly do -- would otherwise pair a
+ * SHIFT read before the press with the key read after it (2026-12-12: '>'
+ * came out '.' on the HB-75). Both halves are asked, as a key may type
+ * something only shifted (JIS's '_'). */
 int msx_inkey(void)
 {
-    const uint8_t *map = keys[!(kb_row(6) & 1)];
-    uint8_t r, b, down;
+    const uint8_t *map = keys;
+    uint8_t r, b, c, down;
 
     for (r = 0; r < 11; r++, map += 8) {
         down = (uint8_t)~kb_row(r);
         for (b = 0; down; b++, down >>= 1)
-            if ((down & 1) && map[b])
-                return map[b];
+            if (down & 1) {
+                c = map[kb_row(6) & 1 ? b : b + 88];
+                if (c)
+                    return c;
+            }
     }
     return 0;
 }
@@ -641,13 +624,17 @@ static void refuse(const char *s)
 
 void msx_boot(void)
 {
+    uint8_t k[176];                     /* keys, built while the BIOS is here */
+
     H_STKE[0] = 0xC9;                   /* the hook brought us here: never again */
     cart_id = slot_of_page(1);          /* for the disk error handler (d_tramp) */
     rom2_id = slot_of_page(2);          /* and our banks, which the disk calls move */
     if (!p0_find())
         refuse("NextHack needs an MSX with 64 KB of RAM.");
+    kb_build(k);
     __asm__("di");
     p0_select(ram_id);
+    memcpy((uint8_t *)MM_KEYS, k, sizeof k);
     *(volatile uint8_t *)0x0038 = 0xC3;                 /* JP msx_isr */
     *(volatile uint16_t *)0x0039 = (uint16_t)msx_isr;
     *(volatile uint8_t *)MM_FLAGS = 0;

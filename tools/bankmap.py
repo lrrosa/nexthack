@@ -166,6 +166,8 @@ def bank5_map(target):
                 (mm('ATTR_COL', target), 128, 'attr_col', 'attribute -> colour byte'),
                 (mm('BFX', target), const('BFX_SIZE', ['sfx.c']), 'bfx_buf',
                  'sfx.c: the effect being played'),
+                (mm('KEYS', target), 176, 'keys',
+                 'platform_msx.c: 88 keys, plain then SHIFT'),
             ]
         items += [
             (font, 96 * 8, 'font', fnote),
