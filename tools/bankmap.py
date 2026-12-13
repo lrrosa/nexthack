@@ -168,6 +168,10 @@ def bank5_map(target):
                  'sfx.c: the effect being played'),
                 (mm('KEYS', target), 176, 'keys',
                  'platform_msx.c: 88 keys, plain then SHIFT'),
+                (mm('TX_PTR', target), 256, 'tx_ptr',
+                 'platform.c: each text-dictionary entry, 128 words'),
+                (mm('TX_LEN', target), 128, 'tx_len',
+                 'platform.c: ... and its length'),
             ]
         items += [
             (font, 96 * 8, 'font', fnote),

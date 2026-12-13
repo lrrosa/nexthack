@@ -28,8 +28,12 @@ emulated machines, since 2026-12-10 it plays the Spectrum's sound
 effects on its key click (Sound, below), and since 2026-12-11 it saves to
 disk through the disk ROM's BDOS (Save / restore, below); since 2026-12-12
 it types on each machine's own keyboard layout, read out of its BIOS at boot
-(`keyboard_msx.c`); still to come: the renderer's speed, and a harness and a
-test on a real Expert. Until then the MSX build is not a release gate, but a
+(`keyboard_msx.c`). Its renderer's hot paths went to Z80 the same day
+(`platform_msx.c`): a turn and the text screens now take what the 128K's
+do or less, while a full map redraw -- an overlay closed, a scroll, a new
+level -- still costs 1.3 to 1.9 times the 128K's (openMSX against MAME, one
+world): 16 VRAM bytes a cell at 29-31 T is the floor of a pattern per
+cell. Still to come: a harness and a test on a real Expert. Until then the MSX build is not a release gate, but a
 change to shared code should still build there.
 
 **Project status & roadmap:** see `CHANGELOG.md` (one entry per release) and
@@ -491,7 +495,7 @@ files declare the interface; the `.c` is resident (R) or banked (B):
 | `title_scr.c`, `victory_scr.c` | B | **128K only** — the generated SCR images (`tools/png2scr.py`), 6912 B each LZ-packed to ~4 and ~3 KB (1.8), banked consts |
 | `puttile_asm.asm` | R | **128K only** — the ULA cell blits in hand-written Z80 |
 | `esxdetect.asm` | R | **128K only** — probes for a DivMMC/esxDOS before a save is attempted |
-| `platform_msx.c` | R | **MSX only** — SCREEN 2 cell blits (the 128K's `puttile_asm.asm` through the VDP, and `dm_row` in C), the keyboard matrix (read through `MM_KEYS`, the layout table `keyboard_msx.c` builds), our own frame interrupt (JIFFY, the key latch and the disk ROM's timers), the page-0 RAM switch (`msx_boot`), and the save files through the disk ROM's BDOS |
+| `platform_msx.c` | R | **MSX only** — SCREEN 2 cell blits in Z80 (the 128K's `puttile_asm.asm` through the VDP, `dm_row` included; a cell's 8 pattern bytes at 29 T, the TMS9918's floor with the display on, which openMSX enforces -- its `too_fast_vram_access_callback` flags a faster write, 0 in every test), `dist_clear`, `msx_blank` (clear_line's streamed run), the keyboard matrix (read through `MM_KEYS`, the layout table `keyboard_msx.c` builds), our own frame interrupt (JIFFY, the key latch and the disk ROM's timers), the page-0 RAM switch (`msx_boot`), and the save files through the disk ROM's BDOS |
 | `keyboard_msx.c` | B | **MSX only** — the machine's own keyboard layout (2026-12-12): `kb_build`, from `msx_boot` while the BIOS is still in page 0, finds the BIOS's 48+48-byte table for rows 0-5 by its shape (the 26 letters with their capitals 48 on, the ten digits among the first 16 keys) and its keypad bytes after the codes of rows 7-8, and keeps their printable ASCII; a Japanese BIOS (the Korean ones too) works the Latin keys out in code, so the ID byte's JP nibble gives the JIS layout. The ID byte alone cannot choose: the Expert and the Russian Yamaha call themselves international. Proven on 36 openMSX machines of every keyboard type: the table types, key for key, what each BIOS types (but the Arabic machines, which boot in Arabic, and the Hotbits' boot-time CAPS LOCK: the game reads SHIFT alone) |
 | `title_sc2.c`, `victory_sc2.c` | B | **MSX only** — generated (`tools/png2sc2.py`) SCREEN 2 pictures: the 128K's SCRs cell for cell (`png2scr.to_scr`), each ZX attribute's ink and paper through `zx2tms` -- the user's choice over a conversion of the art itself, which tinted the stone pink (2026-11-22). 12 KB raw each, with the `__banked` `show_*_scr` that shows each from its own bank |
 | `banked_call.asm` | R | **128K only** — the vendored banking trampoline (the Next uses the SDK's) |
@@ -632,6 +636,13 @@ stores the game's literals with their common words as single bytes.
 - `print_lim` is how `print_upto` clips: the column the **next** `print_str`
   stops short of, reset by every call. A clip has to stop inside a token,
   which is why it is the decoder's own and not a loop outside it.
+- **The MSX finds an entry through an index** (`tx_index`, 2026-12-12):
+  `tx_entry` steps over every entry before the one it wants, ~0.7 ms a
+  token at 3.5 MHz -- 7 ms of a turn's status and message lines, 113 of
+  the help screen's (openMSX). `tx_index` writes each entry's start and
+  length into page 0 at boot (`MM_TX_PTR`/`MM_TX_LEN`, 384 B), which the
+  Spectrums have no room for; theirs still walk. A retrained dictionary
+  needs nothing: the index is built from `txt_dict.h` at every boot.
 
 ### Title & victory screens (Layer 2)
 The **only** use of the Next's **Layer 2** framebuffer (256×192, 8bpp); everything

@@ -224,6 +224,11 @@ void kb_build(uint8_t *k) __banked;   /* the machine's layout, from its BIOS:
                                    * 88 keys plain then shifted (176 B), for
                                    * MM_KEYS; while the BIOS is in page 0 */
 void vdp_cls(void);               /* every cell blank, black on black */
+void msx_blank(uint8_t x, uint8_t y, uint8_t n, uint8_t coff);
+                                  /* n blank cells from (x, y), streamed:
+                                   * clear_line and the message padding */
+void tx_index(void);              /* platform.c: where each dictionary entry
+                                   * begins, for tx_entry (MM_TX_PTR/LEN) */
 /* A SCREEN 2 picture (tools/png2sc2.py): 6144 pattern bytes and 6144 colour
  * bytes in the cell-by-cell layout the renderer keeps. Called from the bank
  * the picture lives in (title_sc2.c), which stays mapped while this runs. */

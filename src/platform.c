@@ -186,6 +186,34 @@ static uint8_t tx_x, tx_y, tx_max, tx_coff, tx_len;
  * length left in tx_len. A step is an add, where skipping a group at a time
  * took a 16-bit multiply per group: 31 B more, and no faster, since the short
  * entries, the commonest, come first. */
+#ifdef __MSX__
+/* The MSX looks entry t up in an index tx_index builds at boot, in page 0's
+ * spare RAM: the walk below costs a step per entry before t -- 0.7 ms for
+ * the average token at 3.58 MHz, 7 ms of every turn's status and message
+ * lines and 113 of the help screen's (openMSX, 2026-12-12). The Spectrums
+ * have no 384 bytes to spare for it. */
+#define TX_PTR ((const uint8_t **)MM_TX_PTR)
+#define TX_LEN ((uint8_t *)MM_TX_LEN)
+
+static const uint8_t *tx_entry(uint8_t t) __z88dk_fastcall
+{
+    t &= 0x7F;
+    tx_len = TX_LEN[t];
+    return TX_PTR[t];
+}
+
+void tx_index(void)
+{
+    const uint8_t *p = txt_dict;
+    const uint8_t *k = txt_cnt;
+    uint8_t len = TXT_MINLEN, n = *k, t;
+    for (t = 0; t < TXT_NTOK; t++) {
+        while (!n) { n = *++k; len++; }     /* the next length's group */
+        TX_PTR[t] = p; TX_LEN[t] = len;
+        p += len; n--;
+    }
+}
+#else
 static const uint8_t *tx_entry(uint8_t t) __z88dk_fastcall
 {
     const uint8_t *p = txt_dict;
@@ -200,6 +228,7 @@ static const uint8_t *tx_entry(uint8_t t) __z88dk_fastcall
     tx_len = len;
     return p;
 }
+#endif
 
 static void tx_ch(uint8_t c) __z88dk_fastcall
 {
@@ -243,9 +272,13 @@ uint8_t put_uint(uint8_t x, uint8_t y, uint16_t v, uint8_t coff)
 
 void clear_line(uint8_t y, uint8_t coff)
 {
+#ifdef __MSX__
+    msx_blank(0, y, TM_W, coff);        /* one streamed run (platform_msx.c) */
+#else
     uint8_t x;
     for (x = 0; x < TM_W; x++)
         putcell(x, y, ' ', coff);
+#endif
 #ifndef __ZXNEXT
     if (!y) msg_clear = 1;
 #endif
@@ -327,8 +360,12 @@ void file_remove(const char *name)
 
 static void pad_eol(uint8_t x, uint8_t y)
 {
+#ifdef __MSX__
+    if (x < TM_W) msx_blank(x, y, (uint8_t)(TM_W - x), C_WHITE);
+#else
     while (x < TM_W)
         putcell(x++, y, ' ', C_WHITE);
+#endif
 }
 
 void msg(const char *s)

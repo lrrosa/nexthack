@@ -94,7 +94,10 @@
 #define MM_KEYS         0x2600  /* platform_msx.c: what each of the 88 keys
                                  * types, plain then with SHIFT (176 B), as
                                  * the machine's own BIOS decodes it         */
-                                /* 0x26B0-0x3FFF: free (6480 B)              */
+#define MM_TX_PTR       0x2700  /* platform.c: where each text-dictionary
+                                 * entry begins (128 words), built at boot   */
+#define MM_TX_LEN       0x2800  /* ... and its length (128 B)                */
+                                /* 0x2880-0x3FFF: free (6016 B)              */
 #define MM_FRAMES       0xFC9E  /* JIFFY: the frame count our handler keeps,
                                  * as the BIOS's does (60 or 50 Hz)          */
 

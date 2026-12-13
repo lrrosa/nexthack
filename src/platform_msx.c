@@ -19,9 +19,12 @@
  *
  * VRAM timing: with the display on, the TMS9918 needs about 8 us (29 T at
  * 3.58 MHz) between two VRAM accesses in Graphics II, and drops the write
- * otherwise. Every loop that writes with the display on is 32 T or more a
- * byte (cell_out); the bulk ones (vdp_cls, sc2_show, the boot) blank the
- * display first, which lifts the limit. Our interrupt handler reads the
+ * otherwise -- as openMSX does (too_fast_vram_access, `real` by default).
+ * Every loop that writes with the display on is 29 T or more a byte (vb_pat
+ * 29, vb_col and msx_blank 31); the bulk ones (vdp_cls, sc2_show, the boot)
+ * blank the display first, which lifts the limit. The blits, dm_row and
+ * dist_clear are asm (2026-12-12): in C they made a forced redraw, a scroll
+ * and a menu 1.8 to 2.5 times the 128K's. Our interrupt handler reads the
  * status port, which resets the VDP's two-byte address latch, so the two
  * writes that set an address are always made with interrupts off.
  *
@@ -56,9 +59,7 @@ static const uint8_t zx2tms[16] = {
 };
 
 /* What the asm below reads: statics, which inline asm reaches by name. */
-static const uint8_t *cell_src;     /* the glyph's 8 rows                */
-static uint16_t cell_vaddr;         /* its pattern address, y*256 + x*8  */
-static uint8_t  cell_col;           /* its colour byte, ink<<4 | paper   */
+static uint16_t dc_sp;              /* dist_clear's own SP, put back      */
 static uint16_t vd_addr;
 static const uint8_t *vd_src;
 static uint8_t  vd_val, vd_blocks, vd_reg;
@@ -94,8 +95,9 @@ static void vdp_waddr(void) __naked
     __endasm;
 }
 
-/* vd_blocks x 256 bytes of vd_val from vd_addr. Display OFF only: 24 T a
- * byte is too fast for a showing screen. */
+/* vd_blocks x 256 bytes of vd_val from vd_addr. Display OFF only: eight
+ * OUTs a DJNZ, 13.75 T a byte, where the TMS9918 needs 29 with the display
+ * on (vdp_cls was 89 ms a screen at 26 T, a byte a DJNZ). */
 static void vdp_fill(void) __naked
 {
     __asm
@@ -103,12 +105,20 @@ static void vdp_fill(void) __naked
     ld   a, (_vd_blocks)
     ld   c, a
     ld   a, (_vd_val)
-    ld   b, 0
+vf_block:
+    ld   b, 32
 vf_loop:
+    out  (0x98), a
+    out  (0x98), a
+    out  (0x98), a
+    out  (0x98), a
+    out  (0x98), a
+    out  (0x98), a
+    out  (0x98), a
     out  (0x98), a
     djnz vf_loop
     dec  c
-    jr   nz, vf_loop
+    jr   nz, vf_block
     ret
     __endasm;
 }
@@ -148,45 +158,6 @@ vn_cell:
     jr   nz, vn_cell
     dec  c
     jr   nz, vn_third
-    ret
-    __endasm;
-}
-
-/* One cell: cell_src's 8 rows to cell_vaddr, then cell_col 8 times into the
- * colour table 0x2000 above. 37 T a pattern byte, 32 a colour byte: both over
- * the 29 the TMS9918 needs with the display on. */
-static void cell_out(void) __naked
-{
-    __asm
-    ld   hl, (_cell_src)
-    ld   de, (_cell_vaddr)
-    di
-    ld   a, e
-    out  (0x99), a
-    ld   a, d
-    or   0x40
-    out  (0x99), a
-    ei
-    ld   b, 8
-co_pat:
-    ld   a, (hl)
-    out  (0x98), a
-    inc  hl
-    djnz co_pat
-    di
-    ld   a, e
-    out  (0x99), a
-    ld   a, d
-    add  a, 0x60            ; + 0x2000, the colour table; | 0x40, a write
-    out  (0x99), a
-    ei
-    ld   a, (_cell_col)
-    ld   b, 8
-co_col:
-    out  (0x98), a
-    nop
-    nop
-    djnz co_col
     ret
     __endasm;
 }
@@ -248,74 +219,456 @@ static void vdp_init(void)
  * The cell blits -- the 128K's puttile_asm.asm, through the VDP
  * ====================================================================== */
 
-void putcell(uint8_t x, uint8_t y, uint8_t ch, uint8_t coff)
+/* The VDP loops all blits share, below putcell's own code:
+ *   vb_pat  DE = a cell's pattern address (y*256 + x*8), HL = its 8 rows:
+ *           OUTI and JP NZ, 29 T a byte -- the least the TMS9918 takes with
+ *           the display on (18 T for the OUTI with its two M1 waits, 11 for
+ *           the jump). Leaves DE; spends A, BC, HL.
+ *   vb_col  DE as above, A = the colour byte, written 8 times into the colour
+ *           table (+0x2000): OUT, NOP and DJNZ, 31 T a byte. Leaves DE and
+ *           HL; spends A, BC.
+ *   coff_col  A = a text colour (C_* | C_BRIGHT) -> A = its colour byte, as
+ *           a Spectrum attribute through attr_col. Spends HL.
+ * The two writes that set an address are made with interrupts off, as our
+ * handler reads the status port, which resets the VDP's address latch.
+ * Arguments come on the stack, one byte each, as SDCC pushes them; IX and
+ * IY are the C code's and stay as they were. */
+void putcell(uint8_t x, uint8_t y, uint8_t ch, uint8_t coff) __naked
 {
-    cell_src = font_ram + ((uint16_t)(uint8_t)(ch - 32) << 3);
-    cell_vaddr = ((uint16_t)y << 8) | (uint8_t)(x << 3);
-    cell_col = attr_col[(coff & 7) | ((coff & 8) << 3)];
-    cell_out();
+    (void)x; (void)y; (void)ch; (void)coff;
+    __asm
+    ld   hl, 2
+    add  hl, sp
+    ld   a, (hl)                ; x
+    add  a, a
+    add  a, a
+    add  a, a
+    ld   e, a
+    inc  hl
+    ld   d, (hl)                ; y: DE = the pattern address
+    inc  hl
+    ld   c, (hl)                ; ch
+    inc  hl
+    ld   a, (hl)                ; coff
+    call coff_col
+    push af
+    ld   l, c
+    ld   h, 0
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   bc, MM_FONT_RAM - 0x100    ; the font begins at code 32
+    add  hl, bc
+    call vb_pat
+    pop  af
+    jp   vb_col
+
+coff_col:
+    ld   l, a
+    and  8
+    add  a, a
+    add  a, a
+    add  a, a                   ; C_BRIGHT -> BRIGHT (0x40)
+    ld   h, a
+    ld   a, l
+    and  7
+    or   h
+    ld   l, a
+    ld   h, MM_ATTR_COL / 256
+    ld   a, (hl)
+    ret
+
+vb_pat:
+    di
+    ld   a, e
+    out  (0x99), a
+    ld   a, d
+    or   0x40                   ; a write
+    out  (0x99), a
+    ei
+    ld   bc, 0x0898             ; 8 bytes to the data port
+vb_pat_l:
+    outi
+    jp   nz, vb_pat_l
+    ret
+
+vb_col:
+    ld   c, a
+    di
+    ld   a, e
+    out  (0x99), a
+    ld   a, d
+    add  a, 0x60                ; + 0x2000, the colour table; | 0x40, a write
+    out  (0x99), a
+    ei
+    ld   a, c
+    ld   b, 8
+vb_col_l:
+    out  (0x98), a
+    nop
+    djnz vb_col_l
+    ret
+    __endasm;
 }
 
-void puttile(uint8_t x, uint8_t y, uint8_t tile)
+/* a tile "in hand": udg_ink, BRIGHT */
+void puttile(uint8_t x, uint8_t y, uint8_t tile) __naked
 {
-    cell_src = udg_bitmap + ((uint16_t)(uint8_t)(tile - T_ROCK) << 3);
-    cell_vaddr = ((uint16_t)y << 8) | (uint8_t)(x << 3);
-    cell_col = attr_col[udg_ink[tile - T_ROCK] | 0x40];
-    cell_out();
+    (void)x; (void)y; (void)tile;
+    __asm
+    ld   hl, 2
+    add  hl, sp
+    ld   a, (hl)                ; x
+    add  a, a
+    add  a, a
+    add  a, a
+    ld   e, a
+    inc  hl
+    ld   d, (hl)                ; y
+    inc  hl
+    ld   a, (hl)                ; tile
+    sub  T_ROCK
+    ld   c, a
+    ld   hl, _udg_ink
+    add  a, l
+    ld   l, a
+    jr   nc, pt_ink
+    inc  h
+pt_ink:
+    ld   a, (hl)
+    or   0x40                   ; BRIGHT
+    ld   l, a
+    ld   h, MM_ATTR_COL / 256
+    ld   a, (hl)
+    push af
+    ld   l, c
+    ld   h, 0
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   bc, MM_UDG_BITMAP
+    add  hl, bc
+    call vb_pat
+    pop  af
+    jp   vb_col
+    __endasm;
 }
 
-void puttile_attr(uint8_t x, uint8_t y, uint8_t tile, uint8_t attr)
+/* a map tile with its whole attribute (the fog's dim, a paper) */
+void puttile_attr(uint8_t x, uint8_t y, uint8_t tile, uint8_t attr) __naked
 {
-    cell_src = udg_bitmap + ((uint16_t)(uint8_t)(tile - T_ROCK) << 3);
-    cell_vaddr = ((uint16_t)y << 8) | (uint8_t)(x << 3);
-    cell_col = attr_col[attr & 0x7F];
-    cell_out();
+    (void)x; (void)y; (void)tile; (void)attr;
+    __asm
+    ld   hl, 2
+    add  hl, sp
+    ld   a, (hl)                ; x
+    add  a, a
+    add  a, a
+    add  a, a
+    ld   e, a
+    inc  hl
+    ld   d, (hl)                ; y
+    inc  hl
+    ld   c, (hl)                ; tile
+    inc  hl
+    ld   a, (hl)                ; attr
+    and  0x7F
+    ld   l, a
+    ld   h, MM_ATTR_COL / 256
+    ld   a, (hl)
+    push af
+    ld   a, c
+    sub  T_ROCK
+    ld   l, a
+    ld   h, 0
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   bc, MM_UDG_BITMAP
+    add  hl, bc
+    call vb_pat
+    pop  af
+    jp   vb_col
+    __endasm;
 }
 
-/* monster_ai.c's dist[] reset (the 128K's is unrolled Z80) */
-void dist_clear(uint8_t *p)
+/* n blank cells from (x, y) in text colour coff: clear_line and the message
+ * line's padding (platform.c). Consecutive cells of a row are consecutive in
+ * VRAM, so the run streams 8n zero bytes, then 8n colour bytes, at 31 T a
+ * byte -- one address each, where a cell at a time set two per cell and
+ * went through putcell. n is 1..32; 32 cells are 256 bytes, which DJNZ
+ * counts from 0. */
+void msx_blank(uint8_t x, uint8_t y, uint8_t n, uint8_t coff) __naked
 {
-    memset(p, 0xFF, 1680);
+    (void)x; (void)y; (void)n; (void)coff;
+    __asm
+    ld   hl, 2
+    add  hl, sp
+    ld   a, (hl)                ; x
+    add  a, a
+    add  a, a
+    add  a, a
+    ld   e, a
+    inc  hl
+    ld   d, (hl)                ; y: DE = the first cell
+    inc  hl
+    ld   a, (hl)                ; n
+    add  a, a
+    add  a, a
+    add  a, a
+    ld   b, a                   ; 8n bytes
+    inc  hl
+    ld   a, (hl)                ; coff
+    call coff_col
+    ld   c, a
+    push bc
+    di
+    ld   a, e
+    out  (0x99), a
+    ld   a, d
+    or   0x40
+    out  (0x99), a
+    ei
+    xor  a
+mb_pat:
+    out  (0x98), a
+    nop
+    djnz mb_pat
+    pop  bc
+    di
+    ld   a, e
+    out  (0x99), a
+    ld   a, d
+    add  a, 0x60
+    out  (0x99), a
+    ei
+    ld   a, c
+mb_col:
+    out  (0x98), a
+    nop
+    djnz mb_col
+    ret
+    __endasm;
 }
 
-/* draw_map's full path, one viewport row -- puttile_asm.asm's dm_row, whose
- * comment gives the contract: the same parameters, the same shadow rule.
- * In C for now; the asm is the renderer's work, not the skeleton's. */
+/* monster_ai.c's dist[] reset: p[0..1679] = 0xFF, by PUSH from the top down,
+ * 12 T for two bytes -- 3 ms, where memset's LDIR (23 T a byte with its M1
+ * waits) took 11 every flood. The stack moves onto the buffer, so interrupts
+ * are off for it. Keep the 1680 in sync with MAPH*MAPW. */
+void dist_clear(uint8_t *p) __naked
+{
+    (void)p;
+    __asm
+    ld   hl, 2
+    add  hl, sp
+    ld   a, (hl)
+    inc  hl
+    ld   h, (hl)
+    ld   l, a                   ; HL = p
+    ld   de, 1680
+    add  hl, de                 ; the end: PUSH fills downwards
+    di
+    ld   (_dc_sp), sp
+    ld   sp, hl
+    ld   hl, 0xFFFF
+    ld   b, 105                 ; 105 passes of 16 bytes
+dcl_loop:
+    push hl
+    push hl
+    push hl
+    push hl
+    push hl
+    push hl
+    push hl
+    push hl
+    djnz dcl_loop
+    ld   sp, (_dc_sp)
+    ei
+    ret
+    __endasm;
+}
+
+/* draw_map's full path, one viewport row: the 128K's dm_row
+ * (puttile_asm.asm), whose comment gives the contract -- the same parameters,
+ * the same registers, the same shadow rule -- with the VDP's blit for the
+ * ULA's. One thing more: unless the row is forced, only the half that
+ * changed is written, the 8 pattern bytes for a new tile and the 8 colour
+ * bytes for a new attribute (a scroll's floor going from lit to dim keeps
+ * its pattern). Our interrupt handler saves the alternate set and IX/IY
+ * around the disk ROM's timers, the one call of its that could touch them. */
 const uint8_t *dmr_lrow, *dmr_seen, *dmr_vis, *dmr_mon;
 uint8_t *dmr_shad;
 uint8_t dmr_k, dmr_y, dmr_shop0, dmr_shopn, dmr_force;
 
-#define DM_CTAB ((const uint8_t *)MM_DM_CTAB)
-
-void dm_row(void)
+void dm_row(void) __naked
 {
-    const uint8_t *lr = dmr_lrow, *se = dmr_seen, *vi = dmr_vis, *mo = dmr_mon;
-    uint8_t *sh = dmr_shad;
-    uint8_t k = dmr_k, c, t, a;
+    __asm
+    push ix
+    exx
+    ld   hl, (_dmr_seen)
+    ld   b, (hl)
+    ld   hl, (_dmr_vis)
+    ld   c, (hl)
+    ld   hl, (_dmr_mon)
+    ld   d, (hl)
+    ld   a, (_dmr_k)
+    ld   e, a
+    ld   h, MM_DM_CTAB / 256
+    exx
+    ld   ix, (_dmr_shad)
+    ld   hl, (_dmr_lrow)
+    ld   c, 0                   ; screen column
+dmr_cell:
+    ld   a, (hl)                ; the map char (ASCII, < 128)
+    exx
+    or   MM_DM_CTAB % 256
+    ld   l, a                   ; HL alt -> its DM_CTAB entry
+    ld   a, e
+    and  d
+    jp   nz, dmr_skip           ; the hero or a monster: draw_map painted it
+    ld   a, e
+    and  b
+    jr   z, dmr_rock            ; never explored: black rock
+    ld   a, (hl)                ; the char tile
+    cp   T_WALL
+    jr   z, dmr_wall
+    cp   T_MINEWALL
+    jr   z, dmr_wall
+    exx
+    ld   b, a                   ; B = tile
+    exx
+dmr_plain_ink:                  ; alternate set, A = tile
+    sub  T_ROCK
+    add  a, +((_udg_ink) & 0xFF)
+    ld   l, a
+    ld   a, +((_udg_ink) / 256)
+    adc  a, 0
+    ld   h, a
+    ld   a, (hl)                ; its ink
+    ld   h, MM_DM_CTAB / 256
+dmr_ink:                        ; alternate set, A = ink
+    ld   l, a
+    ld   a, e
+    and  c                      ; in sight right now?
+    ld   a, l
+    exx                         ; (exx and ld keep the flags)
+    jr   z, dmr_have
+    or   0x40                   ; BRIGHT
+    jr   dmr_have
 
-    for (c = 0; c < 32; c++, lr++, sh += 2) {
-        if (!(*mo & k)) {                       /* draw_map painted the rest */
-            if (!(*se & k)) {                   /* never explored: black rock */
-                t = T_ROCK; a = 0;
-            } else {
-                t = DM_CTAB[*lr & 0x7F];
-                if ((t == T_WALL || t == T_MINEWALL) &&
-                    (uint8_t)(c - dmr_shop0) < dmr_shopn)
-                    t = T_SHOPWALL;             /* the shop claims its bricks */
-                a = udg_ink[t - T_ROCK];
-                if (*vi & k) a |= 0x40;         /* in sight: BRIGHT */
-            }
-            if (dmr_force || sh[0] != t || sh[1] != a) {
-                sh[0] = t; sh[1] = a;           /* the shadow mirrors the screen */
-                cell_src = udg_bitmap + ((uint16_t)(uint8_t)(t - T_ROCK) << 3);
-                cell_vaddr = ((uint16_t)dmr_y << 8) | (uint8_t)(c << 3);
-                cell_col = attr_col[a];
-                cell_out();
-            }
-        }
-        k = (uint8_t)((k << 1) | (k >> 7));
-        if (k == 1) { se++; vi++; mo++; }
-    }
+dmr_wall:                       ; alternate set, A = T_WALL or T_MINEWALL
+    exx
+    ld   b, a                   ; B = tile, unless the shop claims the cell
+    ld   a, (_dmr_shopn)
+    ld   d, a
+    ld   a, (_dmr_shop0)
+    neg
+    add  a, c                   ; column - shop0: wraps high left of the shop
+    cp   d                      ; a carry = inside its columns (never if shopn 0)
+    ld   a, b                   ; (ld and exx keep the flags)
+    exx
+    jr   nc, dmr_plain_ink
+    exx
+    ld   b, T_SHOPWALL
+    exx
+    ld   a, (_udg_ink + T_SHOPWALL - T_ROCK)
+    jr   dmr_ink
+
+dmr_rock:                       ; alternate set
+    exx
+    ld   b, T_ROCK
+    xor  a                      ; black on black
+dmr_have:                       ; main set: B = tile, A = attribute
+    ld   d, a
+    ld   e, 3                   ; E: bit 0 the pattern, bit 1 the colour
+    ld   a, (_dmr_force)
+    or   a
+    jr   nz, dmr_draw
+    ld   e, a                   ; 0
+    ld   a, b
+    cp   (ix+0)
+    jr   z, dmr_same_t
+    inc  e
+dmr_same_t:
+    ld   a, d
+    cp   (ix+1)
+    jr   z, dmr_same_a
+    set  1, e
+dmr_same_a:
+    ld   a, e
+    or   a
+    jr   z, dmr_next
+dmr_draw:                       ; B = tile, D = attribute, E = the halves
+    ld   (ix+0), b              ; the shadow mirrors the screen
+    ld   (ix+1), d
+    push hl
+    push bc
+    ld   l, d
+    ld   h, MM_ATTR_COL / 256
+    ld   d, (hl)                ; D = the colour byte
+    push de
+    ld   a, c
+    add  a, a
+    add  a, a
+    add  a, a
+    ld   e, a
+    ld   a, (_dmr_y)
+    ld   d, a                   ; DE = the cell pattern address
+    pop  hl                     ; H = the colour byte, L = the halves
+    push hl
+    bit  0, l
+    jr   z, dmr_no_pat
+    ld   a, b
+    sub  T_ROCK
+    ld   l, a
+    ld   h, 0
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   bc, MM_UDG_BITMAP
+    add  hl, bc                 ; HL = the tile shape
+    call vb_pat
+dmr_no_pat:
+    pop  hl
+    bit  1, l
+    ld   a, h
+    call nz, vb_col
+    pop  bc
+    pop  hl
+dmr_next:                       ; main set
+    inc  hl
+    inc  ix
+    inc  ix
+    inc  c
+    ld   a, c
+    cp   32
+    jr   nc, dmr_done
+    exx
+    rlc  e                      ; the next cell bit; a carry = the next byte
+    jr   nc, dmr_same
+    ld   hl, (_dmr_seen)
+    inc  hl
+    ld   (_dmr_seen), hl
+    ld   b, (hl)
+    ld   hl, (_dmr_vis)
+    inc  hl
+    ld   (_dmr_vis), hl
+    ld   c, (hl)
+    ld   hl, (_dmr_mon)
+    inc  hl
+    ld   (_dmr_mon), hl
+    ld   d, (hl)
+    ld   h, MM_DM_CTAB / 256
+dmr_same:
+    exx
+    jp   dmr_cell
+dmr_skip:                       ; alternate set
+    exx
+    jr   dmr_next
+dmr_done:
+    pop  ix
+    ret
+    __endasm;
 }
 
 /* ======================================================================
@@ -639,6 +992,7 @@ void msx_boot(void)
     *(volatile uint16_t *)0x0039 = (uint16_t)msx_isr;
     *(volatile uint8_t *)MM_FLAGS = 0;
     __asm__("ei");
+    tx_index();                         /* platform.c: the text index */
     vdp_init();
 }
 
