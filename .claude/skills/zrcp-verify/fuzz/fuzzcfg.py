@@ -171,7 +171,22 @@ if target == 'msx':
     idle = [(need_sym(n), func_end(n)) for n in ('_getkey_rpt', '_getkey')] + \
            [(need_sym('_kb_row'), need_sym('_msx_isr'))]
     main_idle = idle[0]
+    # ...and that is not enough to tell the main loop's wait: a return
+    # address into getkey_rpt among the top stack bytes can be a stale copy
+    # in an unwritten local (msx_inkey's b and c, with no key down), and the
+    # 2.1.1 release fuzz checked the map under an item menu nine times so.
+    # main's own call is exact: its return address is pushed only by that
+    # call, at the one depth main's frame has, and every other wait has a
+    # call of main's to something else there.
+    rom = open(os.path.join(port, 'nexthackmsx.rom'), 'rb').read()
+    a, e, g = need_sym('_main'), func_end('_main'), need_sym('_getkey_rpt')
+    call = bytes([0xCD, g & 0xFF, g >> 8])
+    rets = [i + 0x4000 + 3 for i in range(a - 0x4000, e - 0x4000) if rom[i:i + 3] == call]
+    if len(rets) != 1:
+        sys.exit('fuzzcfg: main calls getkey_rpt %d times, not once' % len(rets))
+    main_ret = rets[0]
 else:
+    main_ret = 0
     idle = [frange(n) for n in ('_getkey_rpt', '_getkey', 'asm_in_inkey', 'asm_in_wait_nokey')]
     main_idle = frange('_getkey_rpt')
 
@@ -225,7 +240,7 @@ cfg = {
     # _font_ram (1.7, codes from 32) or, in an older tree, the ROM's
     'font_base': (bankmap.mm('FONT_RAM', 'msx') if target == 'msx' else
                   syms.get('_font_ram') or consts.get('_font_ram') or 0x3D00) - 0x100,
-    'idle': idle, 'main_idle': main_idle, 'code_end': code_end, 'bss_end': bss_end,
+    'idle': idle, 'main_idle': main_idle, 'main_ret': main_ret, 'code_end': code_end, 'bss_end': bss_end,
     'stack_floor': bankmap.STACK_FLOOR, 'sp_init': bankmap.SP_INIT,
     'banking_stack': consts.get('CLIB_BANKING_STACK_SIZE', 100),
     'objs': objs, 'numobj': len(objs),
@@ -250,7 +265,8 @@ with open(out, 'w') as f:
 print('guard ranges:')
 for lo, hi, lb in guard:
     print('  %04X-%04X %5d B  %s' % (lo, hi, hi - lo, lb))
-print('idle', ['%04X-%04X' % r for r in idle], 'main', '%04X-%04X' % main_idle)
+print('idle', ['%04X-%04X' % r for r in idle], 'main', '%04X-%04X' % main_idle,
+      'main_ret %04X' % main_ret if main_ret else '')
 print('inv %04X dug_pool %04X fov_pool %04X  sizes %s' % (b5['inv'], b5['dug_pool'], b5['fov_pool'], sizes))
 if target == 'msx':
     print('keys %04X attr_col %04X' % (b5['keys'], b5['attr_col']))

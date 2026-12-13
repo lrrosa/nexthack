@@ -70,6 +70,14 @@ local function stack_has(r, n)
   end
   return false
 end
+-- the exact word v among the top n bytes of the stack, at every byte offset
+local function stack_word(v, n)
+  local sp = cpu.state["SP"].value
+  for k = 0, n - 1 do
+    if r16(sp + k) == v then return true end
+  end
+  return false
+end
 local BANKM  = 0x5B5C     -- 128K: the paged bank, kept by banked_call.asm (and the ROM)
 local MAXMON = cfg.maxmon
 local DOG    = string.byte("d")
@@ -930,8 +938,11 @@ frame_sub = emu.add_machine_frame_notifier(function()
   if idle_frames >= 2 and frame >= next_act and not chord then
     -- the main loop's wait: in getkey_rpt -- or, on the MSX, down in its
     -- matrix scan (msx_inkey, kb_row), where the PC spends nearly all of it,
-    -- with getkey_rpt's return address on the stack
-    if in_r(pc, cfg.main_idle) or (MSX and in_r(pc, cfg.idle[3]) and stack_has(cfg.main_idle, 16)) then
+    -- with main's own return address from getkey_rpt on the stack (any
+    -- address into getkey_rpt was not enough: a stale copy of one in an
+    -- unwritten local checked the map under an item menu, 2026-12-12)
+    if (not MSX and in_r(pc, cfg.main_idle)) or
+       (MSX and (in_r(pc, cfg.main_idle) or in_r(pc, cfg.idle[3])) and stack_word(cfg.main_ret, 48)) then
       local d = r16(S.dlvl)
       levels[d] = true
       if d > maxd and d < 51 then maxd = d end

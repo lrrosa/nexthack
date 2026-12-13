@@ -338,9 +338,14 @@ differs from the Spectrums:
   page 0: 88 keys plain, then 88 with SHIFT; `keyboard_msx.c`), and held 5
   frames (a shifted one as a chord with row 6 bit 0) -- so on the Expert's
   Brazilian layout the fuzzer types what the game decodes there.
-- **The main wait is found by `getkey_rpt`'s return address**, not the PC: the
-  MSX polls inside `msx_inkey`/`kb_row`, so the PC is rarely in `getkey_rpt`
-  itself. The oracle reads SCREEN 2 through the VDP's `vram` space (pattern
+- **The main wait is found by `main`'s return address from `getkey_rpt`**,
+  not the PC: the MSX polls inside `msx_inkey`/`kb_row`, so the PC is rarely
+  in `getkey_rpt` itself. `fuzzcfg.py` finds that call in the ROM and the
+  check wants its exact return address among the top 48 stack bytes. Until
+  2026-12-12 any address into `getkey_rpt` among the top 16 passed, and a
+  stale one in `msx_inkey`'s unwritten locals ran the checks under an item
+  menu: 30 oracle phantoms, a monster "on" a hero the scan had just moved and
+  a stall, in the 2.1.1 release fuzz. The oracle reads SCREEN 2 through the VDP's `vram` space (pattern
   at `(row<<8)|(col<<3)`, colour +0x2000, one row lower than the map).
 - **The guards** are the ROM's two pages (a write there is a mapper write:
   only 0x7000 may be written, with a bank 1..15), page 0's gaps between the
