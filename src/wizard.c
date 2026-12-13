@@ -179,6 +179,21 @@ void wiz_tick(void) WIZ_ENTRY
 
 /* A blow of his landed (ATK_AMU, monster_ai.c): now and then it has the
  * Amulet off you, and he is away to the stairs with it. */
+/* The end of every turn (monsters_turn): his slot's HP is what a save and
+ * the next level carry. wiz_tick takes its snapshot in upkeep, before the
+ * monsters move, so until 2026-12-12 a bite the dog gave him after it was
+ * undone by a save and restore, or by the stairs (#27). A blow there wakes
+ * him from the doze as one before the tick does. */
+void wiz_sync(void) WIZ_ENTRY
+{
+    int8_t  s;
+    uint8_t i;
+    if (wiz.st != WZ_UP || (s = wiz_slot()) < 0) return;
+    i = (uint8_t)s;
+    if (m_hp[i] < wiz.hp && wiz.amu && !roused) { roused = 1; m_sleep[i] = 0; }
+    wiz.hp = m_hp[i];
+}
+
 void wiz_steal(uint8_t i) WIZ_ENTRY
 {
     uint8_t s;

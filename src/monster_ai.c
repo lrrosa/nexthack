@@ -18,7 +18,7 @@
 #include "sfx.h"          /* sound effects                                    */
 #include "item.h"         /* corrode_worn                                     */
 #include "nexthack.h"     /* hero_teleport (the quantum mechanic's touch)     */
-#include "wizard.h"       /* WIZ_CH, wiz_steal (2.0)                          */
+#include "wizard.h"       /* WIZ_CH, wiz_steal, wiz_sync (2.0)                */
 
 /* Const-banked (banks.json): this file's message literals live in its own
  * bank (consumed by msg/msg2 while it is mapped), not the tight resident
@@ -1219,10 +1219,11 @@ void monsters_turn(void) __banked
                 m_mv[i] = (uint8_t)(m_mv[i] - NORMAL_SPEED);
                 act |= (uint16_t)(1u << i);
             }
-        if (!act) return;
+        if (!act) break;
         monsters_phase();
-        if (dead) return;
+        if (dead) break;
     }
+    wiz_sync();                          /* what the dog did to him stays (#27) */
 }
 
 /* maybe_spawn_wanderer (the per-turn wandering-monster roll) moved to

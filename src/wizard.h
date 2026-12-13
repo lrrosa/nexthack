@@ -39,6 +39,7 @@ extern wiz_t wiz;
 
 void wiz_tick(void) WIZ_ENTRY;           /* upkeep: once a turn */
 void wiz_steal(uint8_t i) WIZ_ENTRY;     /* his bite landed (ATK_AMU) */
+void wiz_sync(void) WIZ_ENTRY;           /* monsters_turn: his HP to keep */
 void wiz_died(void) WIZ_ENTRY;           /* drop_held: the Wizard is dead */
 
 #endif
