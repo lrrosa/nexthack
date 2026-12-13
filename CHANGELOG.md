@@ -8,6 +8,48 @@ Every release ships its binaries — `nexthack.nex` (ZX Spectrum Next),
 `nexthack128.tap` (ZX Spectrum 128K) and, from 2.1.0, `nexthackmsx.rom`
 (MSX) — on the [Releases](https://github.com/lrrosa/nexthack/releases) page.
 
+## [2.1.1] — 2026-12-12
+
+**The MSX catches up.** 2.1.0's MSX preview could not save, played no
+sound effects and knew one keyboard. Now it **saves to disk**, plays the
+Spectrum's **sound effects** and reads **each machine's own keyboard
+layout**, and its menus and screens draw up to twice as fast. One fix
+reaches all three machines: a bite the dog gave the Wizard of Yendor is
+no longer undone by saving the game. **Saves are unchanged**: 2.1.0 and
+2.1.1 load each other's.
+
+### Added
+- **Saving on the MSX**, through its disk drive: `S` writes
+  `nexthack.sav` to the disk in drive A: and the next start restores it,
+  as on the Spectrums. It works under MSX-DOS 1 and 2 and Nextor 3.0.1
+  or later. A save takes about 3.4 s on a floppy, 1.4 s under MSX-DOS 2
+  and 0.4 s on an IDE card. With no drive, an empty one or a
+  write-protected disk, `S` says the save failed and the game goes on.
+  Nextor 2.0.1 cannot save in MSX-DOS 1 mode, an MSX1's only mode: it
+  writes the file but not its data, and its own `BSAVE` fails the same
+  way. In that mode Nextor sees only FAT12 partitions, so a card needs
+  one to save on.
+- **The sound effects on the MSX**: the Spectrum's, played on the MSX's
+  key click at the same pitch and length.
+- **Every MSX keyboard**: the game reads the layout out of the machine's
+  own BIOS at start-up, so every key is where its cap says — on a
+  Brazilian Expert or Hotbit, a Japanese, Korean, Russian or European
+  MSX alike. Tested on 36 machines in openMSX. Where a keyboard has no
+  `\`, its twin `D` shows the discoveries.
+
+### Changed
+- **Faster MSX screens**: its drawing moved into machine code. The
+  inventory opens in 140 ms (355 in 2.1.0) and the help in 210 (390), a
+  little faster than on the 128K. A turn takes about 80 ms, as on the
+  128K. A scroll, a closed menu and a new level draw 10-25% faster but
+  still slower than on the 128K: each map cell costs the MSX's video
+  chip 16 bytes.
+
+### Fixed
+- **The dog's bite on the Wizard of Yendor** was undone if you saved
+  the game before your next move, or took the stairs: he came back with
+  the hit points he had before it. ([#27](https://github.com/lrrosa/nexthack/issues/27))
+
 ## [2.1.0] — 2026-12-03
 
 **A third machine, and more to do on all of them.** NextHack now runs on

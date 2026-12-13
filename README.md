@@ -8,9 +8,9 @@ compiler). **One codebase builds three targets:**
 - the plain **ZX Spectrum 128K** (+zx) — ULA display, 1-bit UDG tiles, an
   edge-scrolling 32-column viewport over the 80-wide map, and attribute-clash SCR
   loading screens; tested on **ZEsarUX**;
-- the **MSX** (+msx, since 2.1, a **preview**) — any MSX with 64 KB, from a
-  256 KB MegaROM: the 128K's game drawn cell for cell on SCREEN 2; tested on
-  **openMSX**. It cannot save yet (see [Run the MSX build](#run-the-msx-build)).
+- the **MSX** (+msx, since 2.1) — any MSX with 64 KB, from a 256 KB MegaROM:
+  the 128K's game drawn cell for cell on SCREEN 2, saving to disk; tested on
+  **openMSX** and **MAME** (see [Run the MSX build](#run-the-msx-build)).
 
 The three share **all** game logic; only the platform/render layer differs,
 selected at compile time (`#ifdef __ZXNEXT`; the MSX takes the 128K's side of it).
@@ -400,7 +400,7 @@ used to emit one and no longer does.
 **`nexthackmsx.rom` is the distributable**: a 256 KB **ASCII16 MegaROM**, for any
 MSX1 or later with 64 KB of RAM. It is meant to run from a flash cartridge or,
 under Nextor, a ROM loader such as SofaRun; so far it has been tested in
-emulators only — openMSX on nine machines, from C-BIOS to the Gradiente Expert,
+emulators only — openMSX on 36 machines, from C-BIOS to the Gradiente Expert,
 and MAME. In **openMSX**, name the mapper:
 
 ```powershell
@@ -415,15 +415,19 @@ few seconds longer to appear.
 *The MSX build: the 128K's tiles and viewport on SCREEN 2, here just after a
 scroll of magic mapping on Dlvl 1.*
 
-**A preview.** What the MSX does not do yet:
+**Saving** needs a disk drive, or a Nextor card, as drive A:. `S` writes
+`nexthack.sav` there through the disk ROM, and the next start restores it
+(and deletes it, as on the Spectrums). It works under MSX-DOS 1 and 2 and
+Nextor 3.0.1 or later. Nextor 2.0.1 cannot save in MSX-DOS 1 mode, which is
+an MSX1's only mode: it writes the file but not its data, and its own
+`BSAVE` fails the same way. In that mode Nextor sees only FAT12 partitions.
+With no drive or a write-protected disk, `S` says the save failed and the
+game goes on.
 
-- **save** — `S` reports that the save failed and the game goes on; the save
-  through the disk ROM is still to come;
-- the **sound effects** (the title theme plays, on the PSG);
-- keyboards other than the **international layout**: the game reads the key
-  matrix itself, so on a machine laid out otherwise (a Brazilian Gradiente
-  Expert, a Japanese machine) a few symbol keys are not where their caps say —
-  on the Expert, `;` (farlook) is one of them.
+**The keyboard** is the machine's own: the game reads its layout out of the
+BIOS at start-up, so every key is where its cap says. Where there is no `\`,
+`D` does the same. The title theme plays on the PSG, and the sound effects on
+the key click, as on the Spectrum's beeper.
 
 ## Controls
 
