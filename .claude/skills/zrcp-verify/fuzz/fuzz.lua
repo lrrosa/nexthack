@@ -640,6 +640,13 @@ local function end_trip()            -- last_trip_fired stays until the next arm
   end
   trip = nil
 end
+-- a living monster stands there: the hero is never poked onto its square
+local function occupied(x, y)
+  for i = 0, math.min(r8(S.mcount), MAXMON) - 1 do
+    if r8(S.m_alive + i) ~= 0 and r8(S.m_x + i) == x and r8(S.m_y + i) == y then return true end
+  end
+  return false
+end
 local checks = 0
 local cursor_skips = 0
 local poked, lost_keys = nil, 0
@@ -958,17 +965,22 @@ frame_sub = emu.add_machine_frame_notifier(function()
       if actions - last_gift >= 25 then last_gift = actions; gift() end
       if AMULET and not amulet_given and S.wiz then give_amulet() end
       -- the grow test (reach_check found a pile on an altar/fountain spot):
-      -- poke the hero onto it, ',', then revisit the same level via the stairs
+      -- poke the hero onto it, ',', then revisit the same level via the stairs.
+      -- While a monster stands on the pile, or on the stairs, it plays on; one
+      -- that never leaves ends the test at the next trip. The hero was put on
+      -- top of it until 2.1.2, and that read as the game's own mon-on-hero.
       if grow and m.time:as_double() - last_key_t >= 0.16 then
         local cell = r8(S.lvl + grow.y * 80 + grow.x)
         if grow.phase == "pick" and (d ~= grow.d or r16(S.world_seed) ~= grow.seed) then
           L("grow test abandoned: the level changed before the pickup"); grow = nil
         elseif grow.phase == "pick" then
-          w16(S.hero_x, grow.x); w16(S.hero_y, grow.y)
-          poked = { d = d, x = grow.x, y = grow.y, t = r16(S.turns) }
-          grow.phase = "picked"; grow.tries = (grow.tries or 0) + 1
-          send(","); actions = actions + 1; next_act = frame + 6; idle_frames = 0
-          return
+          if not occupied(grow.x, grow.y) then
+            w16(S.hero_x, grow.x); w16(S.hero_y, grow.y)
+            poked = { d = d, x = grow.x, y = grow.y, t = r16(S.turns) }
+            grow.phase = "picked"; grow.tries = (grow.tries or 0) + 1
+            send(","); actions = actions + 1; next_act = frame + 6; idle_frames = 0
+            return
+          end
         elseif grow.phase == "picked" then
           if d ~= grow.d or r16(S.world_seed) ~= grow.seed then L("grow test abandoned: left the level"); grow = nil
           elseif cell ~= 46 then
@@ -976,13 +988,15 @@ frame_sub = emu.add_machine_frame_notifier(function()
           else
             local tx, ty, key = r8(S.dn_x), r8(S.dn_y), ">"
             if d == 50 or d == 54 then tx, ty, key = r8(S.up_x), r8(S.up_y), "<" end
-            w16(S.hero_x, tx); w16(S.hero_y, ty)
-            poked = { d = d, x = tx, y = ty, t = r16(S.turns) }
-            arm_trip(d, d, grow.seed)
-            L(string.format("grow test: picked up, revisiting via %s from (%d,%d)", key, tx, ty))
-            grow.phase = "back"
-            send(key); actions = actions + 1; next_act = frame + 6; idle_frames = 0
-            return
+            if not occupied(tx, ty) then
+              w16(S.hero_x, tx); w16(S.hero_y, ty)
+              poked = { d = d, x = tx, y = ty, t = r16(S.turns) }
+              arm_trip(d, d, grow.seed)
+              L(string.format("grow test: picked up, revisiting via %s from (%d,%d)", key, tx, ty))
+              grow.phase = "back"
+              send(key); actions = actions + 1; next_act = frame + 6; idle_frames = 0
+              return
+            end
           end
         elseif grow.phase == "back" then
           if last_trip_fired and d == grow.d and r16(S.world_seed) == grow.seed then
@@ -1007,12 +1021,6 @@ frame_sub = emu.add_machine_frame_notifier(function()
         -- natural keyboard: the game would see neither (8 frames of quiet)
         if SCAN and m.time:as_double() - last_key_t < 0.16 then return end
         last_stairs = actions
-        local function occupied(x, y)
-          for i = 0, math.min(r8(S.mcount), MAXMON) - 1 do
-            if r8(S.m_alive + i) ~= 0 and r8(S.m_x + i) == x and r8(S.m_y + i) == y then return true end
-          end
-          return false
-        end
         local tx, ty, key, pdl
         if SCAN then
           -- the stairs at hand; WHERE they lead is decided inside build_level

@@ -397,9 +397,12 @@ logged as `A ... blocked`; before that, one such sleeper held a 128K scan on
 one level for 11000 of its 12500 frames. One trip in 12 goes to the Astral
 Plane, and leaves it by a `<` poked under the hero (it has none of its own). On a level whose altar or fountain spot holds a generated pile it runs the
 **grow test**: take the pile, revisit the same level, the spot must still be
-`.`. It mirrors `place_altar`/`place_fountain`'s hashes and `eff_depth`'s
-mines rule; `tile_for` and the oracles mirror `level.c` and `draw_map`.
-Change those and update `fuzz.lua`, or it reports phantoms or goes blind.
+`.`. While a monster stands on the pile it plays on instead: until 2.1.2 it
+put the hero on top of the monster, and reported the game for it
+(`mon-on-hero`). It mirrors `place_altar`/`place_fountain`'s hashes and
+`eff_depth`'s mines rule; `tile_for` and the oracles mirror `level.c` and
+`draw_map`. Change those and update `fuzz.lua`, or it reports phantoms or goes
+blind.
 The Next oracle reads `tile_pal2()` and `PAL2_ATTR` out of `platform.h`
 (`fuzzcfg.py`), so a monster recoloured into the second palette needs no
 edit here; the 1.7.0 release fuzz caught the oracle before it did, as
