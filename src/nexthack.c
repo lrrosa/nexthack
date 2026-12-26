@@ -91,7 +91,12 @@ uint16_t cnt_kills = 0, cnt_corpses = 0, cnt_reads = 0, cnt_prayers = 0;   /* co
 /* hunger/regeneration bookkeeping */
 static uint8_t heal_timer = 0;
 static uint8_t pw_timer = 0;   /* spell power regeneration (see upkeep) */
-static uint8_t hunger_state = 0;   /* 0 ok  1 hungry  2 weak  3 fainting */
+/* 0 ok  1 hungry  2 weak  3 fainting: what the hero has been TOLD (upkeep), so
+ * the news comes once. What he IS is hunger_now(), which the status bar and the
+ * rest ask: a restored game showed no hunger at all until its first turn, and
+ * then told it again. The 255 is that restore's, right after the boot: nothing
+ * new to tell. new_game() makes it 0. */
+static uint8_t hunger_state = 255;
 
 /* From here down, all of nexthack.c's CODE is banked (banks.json says which
  * bank per target; it is mapped into the 0xC000 window on demand). The globals
@@ -473,7 +478,7 @@ static uint8_t hunger_now(void)
 static const char *hunger_label(void)
 {
     if (nutrition >= 1000) return "Satiated";
-    switch (hunger_state) {
+    switch (hunger_now()) {
     case 1:  return "Hungry";
     case 2:  return "Weak";
     case 3:  return "Fainting";
@@ -483,9 +488,9 @@ static const char *hunger_label(void)
 
 static uint8_t hunger_color(void)
 {
-    if (nutrition >= 1000)  return C_GREEN | C_BRIGHT;
-    if (hunger_state >= 2)  return C_RED | C_BRIGHT;
-    if (hunger_state == 1)  return C_YELLOW | C_BRIGHT;
+    uint8_t h = hunger_now();
+    if (h >= 2) return C_RED | C_BRIGHT;
+    if (h == 1) return C_YELLOW | C_BRIGHT;
     return C_GREEN | C_BRIGHT;
 }
 
@@ -616,7 +621,9 @@ void do_pray(void) __banked
         nutrition = 900;                msg("Your hunger is satisfied.");
     } else if (hp_low()) {
         php = pmaxhp;                    msg("You feel much better.");
-    } else if (st_poison || st_blind || st_conf) {
+    } else if (st_poison || st_conf || BLIND_ILL()) {
+        /* a blindfold is no trouble, and upkeep keeps what it takes (2.1.2):
+         * worn at prayer, it used to be all the god saw */
         st_poison = st_blind = st_conf = 0;
                                         msg("You feel purified.");
     } else if (pray_uncurse(item_hero_floor() == '_')) {   /* a corpse on it, too */
@@ -896,9 +903,17 @@ static void describe(char dest, int moved)
                                                    : "An amulet. (,get)"); break;
     case ')': case '[': case '!': case '%': case '?': case '=': case '/':
     case '&': case '(':
-        msg2(floor_item_desc(),
-             shop_in_room(hero_x, hero_y) ? " (,buy)" : " (,get)", "");
+    {
+        const char *d = floor_item_desc();
+        const char *k = shop_in_room(hero_x, hero_y) ? " (,buy)" : " (,get)";
+#ifndef __ZXNEXT
+        uint8_t n = 0;
+        while (d[n]) n++;
+        if (n > 25) k = "";              /* 32 columns: the name comes first */
+#endif
+        msg2(d, k, "");
         break;
+    }
     case '_': msg2("A ",
                    align_name(altar_align((uint8_t)hero_x, (uint8_t)hero_y)),
                    " altar. (d to offer)");           break;
@@ -918,7 +933,7 @@ static int lookable(char c)
     return c == '>' || c == '<' || c == '"' ||
            c == ')' || c == '[' || c == '!' ||
            c == '%' || c == '?' || c == '=' || c == '/' || c == '&' || c == '(' ||
-           c == '_' || c == '{' ||
+           c == '_' || c == '{' || c == 'v' || c == '*' ||
            c == CH_SINK || c == CH_THRONE || c == CH_GRAVE;
 }
 
@@ -937,6 +952,13 @@ void hero_teleport(void) __banked
     resting = 0;                        /* teleportitis may fire mid-rest */
     if (ring_fx & RF_TCTRL) {
         ring_noticed(RF_TCTRL);         /* being asked gives the ring away */
+        /* The spot is picked on the map as it is NOW. A teleport comes in the
+         * middle of a turn: the trap you have just stepped on, a new floor,
+         * the last move of a monster -- none was drawn yet, and until 2.1.2
+         * the cursor started from an empty square of the old picture. */
+        fov_update(hero_x, hero_y);
+        draw_status();
+        draw_map();
         msg("Teleport where? (Enter picks)");
         tc = (char)cursor_pick(0, &tx, &ty);
         if (CUR_PICKED(tc) && (tc = terrain(tx, ty), walkable(tc)) &&
@@ -1181,6 +1203,15 @@ uint8_t trap_detect(void) __banked
  * at the same spot carries on as NetHack's "You continue digging" does. */
 static uint8_t dig_left, dig_x, dig_y, dig_lv;
 
+/* A blow stops a rest or a dig as well (2.1.2). A monster in view does, but a
+ * blind hero sees none: 'R' rested on, turn after turn, while a jackal ate
+ * him. rest_hp is what the last turn of it left him with, less the point the
+ * poison is about to take, which is no blow; and RESTED marks in `resting` that
+ * there was such a turn. The blow's own line stays on the screen: it says what
+ * stopped you. (Travel has tr_hp.) */
+#define RESTED 4
+static uint8_t rest_hp;
+
 uint8_t dig_start(uint8_t x, uint8_t y) __banked
 {
     uint8_t more = (uint8_t)(dig_left && x == dig_x && y == dig_y &&
@@ -1197,7 +1228,8 @@ uint8_t dig_start(uint8_t x, uint8_t y) __banked
 
 uint8_t rest_step(void) __banked
 {
-    uint8_t i, dig = (uint8_t)(resting == 2), trav = (uint8_t)(resting == 3);
+    uint8_t i, how = (uint8_t)(resting & 3);
+    uint8_t dig = (uint8_t)(how == 2), trav = (uint8_t)(how == 3);
 
     if (dig && !dig_left) {
         resting = 0;
@@ -1210,7 +1242,7 @@ uint8_t rest_step(void) __banked
             map_flush = 1;                 /* +zx: a cell the 3-tier draw keeps */
             return 0;
         }
-        if (lvl[dig_y][dig_x] == CH_GRAVE) {   /* a grave opens, no hole */
+        if (item_hero_floor() == CH_GRAVE) {   /* a grave opens, no hole */
             grave_dig();
             return 0;
         }
@@ -1222,9 +1254,15 @@ uint8_t rest_step(void) __banked
         place_pet();
         return 0;
     }
+    if ((resting & RESTED) && php < rest_hp) { resting = 0; return 0; }
     if (!dig && !trav && php >= pmaxhp) { resting = 0; msg("You feel rested."); return 0; }
-    if (hunger_state >= 2) { resting = 0; msg("You are too weak with hunger.");
+    if (hunger_now() >= 2) { resting = 0; msg("You are too weak with hunger.");
                              return 0; }
+    /* a poison takes a point a turn: one that outlasts his hit points is slept
+     * off only by dying of it, and a prayer may still save him (2.1.2) */
+    if (!trav && st_poison >= php) { resting = 0;
+                                     msg("The poison is killing you!");
+                                     return 0; }
     if (key_poll())        { resting = 0;
                              msg(dig ? "You stop digging." :
                                  trav ? "You stop." : "You stop resting.");
@@ -1238,13 +1276,14 @@ uint8_t rest_step(void) __banked
         if (m_type[i] == 'e') continue;        /* the floating eye never comes   */
         if (!fov_visible(m_x[i], m_y[i])) continue;
         resting = 0;
-        /* <= 32 columns on the 128K: "You stop: " + the longest name we
-         * can reach here ("yellow light") + " nearby!" is exactly 30 */
-        msg2("You stop: ", mon_name(m_type[i]), " nearby!");
+        /* exactly 32 columns with the longest name, "quantum mechanic" */
+        msg2("You stop: ", mon_name(m_type[i]), " near!");
         return 0;
     }
     if (trav) return travel_step();
     if (dig) dig_left--;           /* only a turn spent is work done */
+    rest_hp = (uint8_t)(php - (st_poison != 0));
+    resting |= RESTED;
     return 1;
 }
 
@@ -1283,6 +1322,21 @@ void try_move(int dx, int dy) __banked
     nx = hero_x + dx;
     ny = hero_y + dy;
     dest = terrain(nx, ny);
+    mi = monster_at(nx, ny);
+
+    /* An enemy in the way is fought before the ground it stands on is asked
+     * about: monsters mind no lock, and one in a locked doorway bit you while
+     * every blow back was "This door is locked." (until 2.1.2). */
+    if (mi >= 0 &&
+        !(m_type[mi] == MON_KEEPER || mi == pet_idx || m_peace[mi])) {
+        acted = 1;
+        /* NetHack 3.6: a blow struck from Elbereth rubs it out, burned
+         * or not (game.h) -- the word guards the one who stands, not the
+         * one who fights */
+        if (el_life && hero_x == el_x && hero_y == el_y) el_life = 0;
+        attack_monster((uint8_t)mi);
+        return;
+    }
 
     if (dest == '+' && door_locked((uint8_t)nx, (uint8_t)ny)) {
         msg("This door is locked.");      /* K kicks it in */
@@ -1298,17 +1352,7 @@ void try_move(int dx, int dy) __banked
         else                 describe(dest, 0);
         return;
     }
-    mi = monster_at(nx, ny);
     if (mi >= 0) {
-        if (!(m_type[mi] == MON_KEEPER || mi == pet_idx || m_peace[mi])) {
-            acted = 1;
-            /* NetHack 3.6: a blow struck from Elbereth rubs it out, burned
-             * or not (game.h) -- the word guards the one who stands, not the
-             * one who fights */
-            if (el_life && hero_x == el_x && hero_y == el_y) el_life = 0;
-            attack_monster((uint8_t)mi);
-            return;
-        }
         /* Swap past the keeper, the pet or a peaceful -- a townsman is
          * murdered by choice (throw/zap/cast), never by a bump. It steps onto
          * your square, and you arrive on its square exactly as on any step

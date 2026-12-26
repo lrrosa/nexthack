@@ -66,11 +66,8 @@ static void look_at(uint8_t x, uint8_t y)
         msg("That is you.");
         return;
     }
-    if (!fov_seen(x, y)) {
-        msg("You have not seen that spot.");
-        return;
-    }
-    mi = monster_at(x, y);
+    mi = monster_at(x, y);          /* first: a monster you sense is drawn where
+                                     * you have never been, and is named there */
     if (mi >= 0 && (fov_visible(x, y) || mon_sensed())) {
         if (m_type[mi] == 'x') { msg("A potion."); return; }  /* the mimic's bait */
         if (mi == pet_idx) { msg("Your faithful dog."); return; }
@@ -91,6 +88,10 @@ static void look_at(uint8_t x, uint8_t y)
                         nm[0] == 'o' || nm[0] == 'u') ? "An " : "A ";
             msg2(art, nm, ".");
         }
+        return;
+    }
+    if (!fov_seen(x, y)) {
+        msg("You have not seen that spot.");
         return;
     }
     c = lvl[y][x];

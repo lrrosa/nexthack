@@ -95,7 +95,10 @@ static void sit_throne(void)
         if (luck > 0) {
             ADD_SAT8(st_blind, 250);
             map_dirty = 1;
-            luck = (int8_t)(luck - (luck > 1 ? 1 : 2));
+            /* NetHack's: one or two, and one from a luck of 1. The two arms
+             * were the wrong way round until 2.1.2, so the least lucky of the
+             * lucky went below zero. */
+            luck = (int8_t)(luck - (luck > 1 ? (int)rn2(2) + 1 : 1));
             msg("Darkness falls around you.");
         } else {
             for (n = (uint8_t)(rn2(3) + 1); n && inv_count; n--) {

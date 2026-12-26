@@ -74,14 +74,22 @@ if ($todo) {
         $env:ZCCCFG = $using:zcccfg
         $env:PATH   = $using:zpath
         $o = "obj-zx128/$_.o"
-        $zargs = @($using:cflags) + ($using:flags)[$_] + @('-Isrc', '-c', "src/txt/zx128/$_.c", '-o', $o)
+        $zargs = @($using:cflags) + ($using:flags)[$_] + @('--list', '-Isrc', '-c', "src/txt/zx128/$_.c", '-o', $o)
         $log = & zcc $zargs 2>&1
         [pscustomobject]@{ Mod = $_; Code = $LASTEXITCODE; Log = ($log -join "`n"); Ok = (Test-Path $o) }
     }
+    # SDCC's own silent fault, looked for in what it just wrote (see build.ps1)
+    $lis = @($results | Where-Object { $_.Code -eq 0 -and $_.Ok } | ForEach-Object { "src/txt/zx128/$($_.Mod).c.lis" })
+    $wrong = @(if ($lis) { & python tools/cgcheck.py $lis })
+    if ($lis -and $LASTEXITCODE -ne 0 -and -not $wrong) { throw "Build aborted: tools/cgcheck.py failed." }
     foreach ($r in $results) {
         $o = "obj-zx128/$($r.Mod).o"
+        $w = @($wrong | Where-Object { $_ -like "$($r.Mod): *" })
         if ($r.Code -ne 0 -or -not $r.Ok) {
             $fail += [pscustomobject]@{ Mod = "$($r.Mod).c"; Log = $r.Log }
+        } elseif ($w) {
+            Remove-Item $o -ErrorAction SilentlyContinue
+            $fail += [pscustomobject]@{ Mod = "$($r.Mod).c"; Log = "the compiler wrote wrong code (tools/cgcheck.py says how to write the C):`n" + ($w -join "`n") }
         } elseif ($r.Log -match '2147483647') {
             # z80asm clamped a literal: miscompiled (see build.ps1, CLAUDE.md)
             Remove-Item $o -ErrorAction SilentlyContinue

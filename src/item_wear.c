@@ -39,9 +39,10 @@ static int find_worn(char cls)
 void do_wield(void) __banked
 {
     int w = find_worn(')'), s;
-    if (w >= 0 && buc_st(&inv[w]) == BUC_CURSE && buc_seen(&inv[w])) {
-        msg("Your weapon is welded fast!"); return;
-    }
+    /* cursed_on, as T and d ask: it holds, known or not. A throne can curse
+     * the weapon you came with, whose curse nothing had shown you, and 'w'
+     * let that one go (until 2.1.2). */
+    if (w >= 0 && item_cursed_on((uint8_t)w)) return;
     s = item_find_best(')');
     if (s < 0 || inv[s].worn) {
         msg(item_blocked ? "Your shield is in the way." :
@@ -52,29 +53,31 @@ void do_wield(void) __banked
     inv[s].worn = 1;
     inv[s].buc |= BUC_KNOWN;             /* equipping reveals the curse/blessing */
     item_recompute_gear();
-    if (buc_st(&inv[s]) == BUC_CURSE) msg2("Welded!  ", item_obj_desc(&inv[s]), ".");
+    if (buc_st(&inv[s]) == BUC_CURSE) msg2("Welded! ", item_obj_desc(&inv[s]), ".");
     else                             msg2("Wield ", item_obj_desc(&inv[s]), ".");
+    acted = 1; turns++;                  /* here, not in main(): a refusal above
+                                          * is no turn (2.1.2; do_wear too) */
 }
 
 void do_wear(void) __banked
 {
     int s = item_find_best_gain(), w;
     if (s < 0) {
-        msg(item_blocked            ? "Both hands are on your weapon." :
+        msg(item_blocked == 2       ? "Your armor is welded on!" :
+            item_blocked            ? "Both hands are on your weapon." :
             item_find_best('[') < 0 ? "You have no armor to wear."
                                     : "You are wearing your best.");
         return;
     }
     w = find_worn_slot(item_obj_slot(inv[s].otyp));
-    if (w >= 0 && buc_st(&inv[w]) == BUC_CURSE && buc_seen(&inv[w])) {
-        msg("Your armor is welded on!"); return;
-    }
-    if (w >= 0) inv[w].worn = 0;        /* only THAT slot comes off */
+    if (w >= 0) inv[w].worn = 0;        /* only THAT slot comes off, and no
+                                         * cursed piece is in it */
     inv[s].worn = 1;
     inv[s].buc |= BUC_KNOWN;
     item_recompute_gear();
-    if (buc_st(&inv[s]) == BUC_CURSE) msg2("Welded!  ", item_obj_desc(&inv[s]), ".");
-    else                             msg2("You don ", item_obj_desc(&inv[s]), ".");
+    if (buc_st(&inv[s]) == BUC_CURSE) msg2("Welded! ", item_obj_desc(&inv[s]), ".");
+    else                             msg2("Wear ", item_obj_desc(&inv[s]), ".");
+    acted = 1; turns++;
 }
 
 /* The amulet of life saving, checked in ONE place: main() asks before it acts
@@ -89,6 +92,10 @@ uint8_t life_saved(void) __banked
         if (inv[i].worn && inv[i].otyp == O_AMU_LIFE) { item_inv_remove(i); break; }
     dead = 0;
     php = pmaxhp;
+    if (nutrition < 500) nutrition = 900;   /* NetHack's savelife: starved to
+                                             * death, you starved on (2.1.2) */
+    resting = 0;                      /* and what you were at is over: the rest
+                                       * went on and hid the line below */
     item_recompute_gear();            /* clears amu_life with the amulet */
     /* <= 32 columns on the 128K ULA: the first wording ran to 40 and the
      * message line clipped it mid-word */
@@ -143,7 +150,7 @@ void do_puton(void) __banked
      * their secret until they act, or until a scroll of identify. */
     if (cls == '"' || (inv[s].otyp == O_PROTECT && item_gear_eff(&inv[s]) > 0))
         item_id_set(inv[s].otyp);
-    if (buc_st(&inv[s]) == BUC_CURSE) msg2("Stuck!  ", item_obj_desc(&inv[s]), ".");
+    if (buc_st(&inv[s]) == BUC_CURSE) msg2("Stuck! ", item_obj_desc(&inv[s]), ".");
     else                             msg2("Put on ", item_obj_desc(&inv[s]), ".");
     sfx_magic();
     acted = 1; turns++;
@@ -170,7 +177,7 @@ void do_takeoff(void) __banked
         /* the blindfold's own blindness ends with it -- not a potion's
          * (apply_blindfold, item_use.c, keeps the same rule) */
         if (inv[s].otyp == O_BLINDFOLD && st_blind <= 2) { st_blind = 0; map_dirty = 1; }
-        msg2("You take off ", item_obj_desc(&inv[s]), ".");
+        msg2("Take off ", item_obj_desc(&inv[s]), ".");
     }
     sfx_pick();
     acted = 1; turns++;

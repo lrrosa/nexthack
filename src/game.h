@@ -85,7 +85,8 @@ extern uint8_t  door_open[MAXLVL + 1];
 extern uint8_t  resting;   /* 'R': the turn loop keeps passing turns without
                             * reading a key until rest_step() says stop.
                             * 1 rest, 2 digging, 3 '_' travel (each turn a
-                            * step). Transient like a pose -- never saved. */
+                            * step); rest_step adds a bit of its own to 1 and
+                            * 2. Transient like a pose -- never saved. */
 
 /* equipment effects (set by item.c, used in combat and the status bar) */
 extern uint8_t  weapon_dmg;   /* extra melee damage from a wielded weapon */
@@ -195,6 +196,9 @@ extern uint8_t  st_poison;    /* poisoned: HP drains each turn            */
  * eye's gift) -- both renderers draw monsters through this despite no vision,
  * and the farlook (farlook.c) names them */
 #define mon_sensed() (st_blind && ((intrinsics & INTR_TELEPATHY) || amu_esp))
+/* Blind by more than the blindfold you put on yourself, which upkeep keeps at
+ * two turns: what a prayer or a carrot finds to mend. */
+#define BLIND_ILL() (st_blind > (uint8_t)(blindfolded ? 2 : 0))
 
 /* Elbereth: a protective word scratched in the dust. 'E' engraves it on the
  * hero's cell (el_x/el_y) with a turn life (el_life); while the hero stands on

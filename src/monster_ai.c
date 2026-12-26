@@ -247,11 +247,14 @@ static void monster_hits_player(uint8_t i)
         php = 0; dead = 1;
         msg2("The ", mt->name, " kills you!");
     } else {
+        /* A message with a monster's name must fit the 32-column machines with
+         * the longest, "quantum mechanic" and "Wizard of Yendor" (16) -- or
+         * lose no more than its last stop. " tears at you!" and "You shrug off
+         * the" did not (until 2.1.2). */
         static const char *const bitev[3] =
-            { " bites you!", " hits you!", " tears at you!" };
+            { " bites you!", " hits you!", " claws you!" };
         php = (uint8_t)(php - bite);
-        if (grazed) msg2("You shrug off the ", mt->name, "!");
-        else        msg2("The ", mt->name, bitev[rn2(3)]);
+        msg2("The ", mt->name, grazed ? " grazes you!" : bitev[rn2(3)]);
         if (mt->corr && rn2(2))     /* acid/rust corrodes your worn armour */
             corrode_worn('[');
         switch (mt->atk) {          /* special on-hit effects (status-effect layer) */
@@ -272,6 +275,10 @@ static void monster_hits_player(uint8_t i)
             }
             break;
         case ATK_SLEEP:
+            /* A sleeper is not put to sleep again, as in NetHack. One bite in
+             * three for 3..6 turns outran the one that passes, so a homunculus
+             * beside you could keep you under until you died (until 2.1.2). */
+            if (st_sleep) break;
             if (intrinsics & INTR_SLEEP_RES) break;    /* wide awake */
             if (rn2(3) == 0) { ADD_SAT8(st_sleep, rn2(4) + 3);
                                msg("You are put to sleep!"); }
@@ -765,7 +772,11 @@ static void pet_hits(uint8_t pi, uint8_t ti)
             death_drop(m_x[ti], m_y[ti]);
         else if (rn2(2))                   /* ...or its corpse */
             corpse_drop(m_x[ti], m_y[ti], m_type[ti]);
+#ifdef __ZXNEXT
         msg2("Your dog kills the ", mt->name, "!");
+#else
+        msg2("Dog kills the ", mt->name, "!");      /* 32 columns */
+#endif
         sfx_kill();
         if (pet_kills < 250) pet_kills++;  /* no hero XP -- the DOG grows */
         if (pet_kills == 4 || pet_kills == 12) {
@@ -934,11 +945,22 @@ static uint8_t enemy_chase_greedy(uint8_t i)
 }
 #endif
 
+/* Beside you, a monster's turn is its blow. On a live Elbereth, or with a
+ * scroll of scare monster lying underfoot, it dares not strike -- unless it is
+ * the Wizard of Yendor, who laughs at both (2.0). 1 = it was beside you: its
+ * turn is spent. */
+static uint8_t strikes(uint8_t i)
+{
+    if (iabs(hero_x - (int)m_x[i]) > 1 || iabs(hero_y - (int)m_y[i]) > 1)
+        return 0;
+    if (!ward || m_type[i] == WIZ_CH) monster_hits_player(i);
+    return 1;
+}
+
+#ifdef __ZXNEXT
 /* a monster steps to the neighbour closest to the hero (lowest distance) */
 static void mon_step(uint8_t i)
 {
-    int ddx, ddy;
-
     if (m_type[i] == MON_KEEPER) return;   /* the shopkeeper never moves */
     if (m_type[i] == 'e') return;          /* the floating eye just floats */
     if (still_asleep(i)) return;           /* a spawn sleeper, undisturbed */
@@ -946,21 +968,9 @@ static void mon_step(uint8_t i)
     if (i == pet_idx) { pet_step(i); return; }   /* the pet follows its own rules */
     if (m_peace[i]) { peace_amble(i); return; }  /* a peaceful minds its own */
     if (m_blind[i]) { m_blind[i]--; peace_amble(i); return; }  /* it cannot find you */
-
-    ddx = hero_x - (int)m_x[i];
-    ddy = hero_y - (int)m_y[i];
-
-    if (iabs(ddx) <= 1 && iabs(ddy) <= 1) {   /* adjacent -> attack */
-        if (ward && m_type[i] != WIZ_CH)
-            return;                           /* Elbereth or the scroll: it dares
-                                               * not strike -- unless it is the
-                                               * Wizard (2.0) */
-        monster_hits_player(i);
-        return;
-    }
-
-    step_to_hero(i);
+    if (!strikes(i)) step_to_hero(i);
 }
+#endif
 
 /* A dragon with a clear straight line to the hero (range 6, same row or
  * column, no wall/door/monster between) may breathe fire instead of stepping:
@@ -1067,6 +1077,10 @@ static void monsters_phase(void)
          * to anyone watching, and the Next's never moved. */
         for (i = 0; i < mcount; i++)
             if (m_alive[i] && ACTS(i) && (m_peace[i] || m_blind[i])) {
+                /* dazzled or not, the eye floats where it is and the mimic
+                 * keeps its pose, as in the loop below: until 2.1.2 the
+                 * camera set a "potion" walking about the room */
+                if (m_type[i] == 'e' || m_type[i] == 'x') continue;
                 if (still_asleep(i)) continue;
                 if (m_sleep[i]) { m_sleep[i]--; continue; }  /* a wand's doze */
                 if (m_blind[i]) m_blind[i]--;   /* the flash wears off */
@@ -1106,11 +1120,7 @@ static void monsters_phase(void)
             }
             if (iabs((int)m_x[i] - hero_x) > MON_WAKE ||
                 iabs((int)m_y[i] - hero_y) > MON_WAKE) continue;   /* still dormant */
-            if (iabs(hero_x - (int)m_x[i]) <= 1 && iabs(hero_y - (int)m_y[i]) <= 1) {
-                if (ward && m_type[i] != WIZ_CH)
-                    continue;         /* Elbereth, or scare monster underfoot;
-                                       * the Wizard laughs at both (2.0) */
-                monster_hits_player(i);
+            if (strikes(i)) {
                 if (dead) return;
                 continue;
             }
@@ -1125,7 +1135,14 @@ static void monsters_phase(void)
             compute_dist_map((uint8_t)hero_x, (uint8_t)hero_y, blocked);
             for (i = 0; i < mcount; i++) {
                 if (!(blocked & (uint16_t)(1u << i)) || !m_alive[i]) continue;
-                if (i != (uint8_t)pet_idx) step_to_hero(i);
+                if (i != (uint8_t)pet_idx) {
+                    /* Not beside you when a wall boxed it in -- but a quantum
+                     * mechanic later in the pass may have moved you to it, and
+                     * step_to_hero, which minds monsters and not the hero, then
+                     * put it on your own square (until 2.1.2). */
+                    if (!strikes(i)) step_to_hero(i);
+                    if (dead) return;
+                }
                 else if (blocked != (uint16_t)(1u << i) &&
                          dist[(uint16_t)m_y[i] * MAPW + m_x[i]] >= TARGET) late = 1;
                 else pet_follow(i);
@@ -1141,8 +1158,7 @@ static void monsters_phase(void)
             }
         }
     }
-    return;
-#endif
+#else
     {   /* Who reads the field this turn -- mon_step's own rules, so the flood
          * can stop at the farthest of them (compute_dist_map) or not run at
          * all. A spawn sleeper can only stir within 5 cells, or under
@@ -1186,6 +1202,7 @@ static void monsters_phase(void)
             }
         }
     }
+#endif
 }
 
 void monsters_turn(void) __banked

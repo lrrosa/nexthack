@@ -685,14 +685,19 @@ void gen_level(void) __banked
     /* The deepest level holds the Amulet of Yendor instead of a way down:
      * put it on the would-be down-stairs cell (a guaranteed room-floor tile).
      * This needs no RNG, so it can't shift the deterministic gold/item indices
-     * or change this level's monster spawns. */
+     * or change this level's monster spawns.
+     * It is put there taken or not: the spawns, the altar, the fountain and the
+     * furniture that follow all read the map, and with plain floor in its place
+     * the level came out another one -- its monsters elsewhere, and the kill
+     * mask striking off the wrong ones (until 2.1.2). apply_item_persistence
+     * takes it away, once they have all looked. */
     if (dlvl == DLVL_AMULET)
-        lvl[dn_y][dn_x] = amu_taken ? '.' : '"';
+        lvl[dn_y][dn_x] = '"';
 
     /* The mines bottom has no way further down either: the luckstone rests on
      * the would-be down-stairs cell (same no-RNG trick as the Amulet). */
-    if (dlvl == (uint16_t)(MINES_BASE + MINES_DEPTH - 1))
-        lvl[dn_y][dn_x] = luckstone_taken ? '.' : '*';
+    if (dlvl == MAXLVL)
+        lvl[dn_y][dn_x] = '*';
 }
 
 /* is (x,y) inside the current level's shop room? (item.c uses this to bill) */
@@ -764,6 +769,9 @@ void apply_item_persistence(void) __banked
     for (b = 0; b < icount; b++)
         if (item_taken[dlvl] & (uint8_t)(1u << b))
             lvl[i_y[b]][i_x[b]] = '.';
+    /* and the two prizes, which have a flag each and no index (gen_level) */
+    if ((dlvl == DLVL_AMULET && amu_taken) || (dlvl == MAXLVL && luckstone_taken))
+        lvl[dn_y][dn_x] = '.';
 }
 
 int level_take_item(uint8_t x, uint8_t y) __banked

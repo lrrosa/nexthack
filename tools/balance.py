@@ -77,7 +77,7 @@ def fresh_rng(meta):
 
 
 def item_hash(world_seed, dlvl, x, y):
-    """src/item.c:1113 -- pure; never touches the RNG stream."""
+    """src/item.c:1189 -- pure; never touches the RNG stream."""
     h = (world_seed + dlvl * 2657 + x * 131 + y * 1009) & M16
     h ^= (h << 7) & M16
     h ^= h >> 9
@@ -394,17 +394,17 @@ FORMULAS = [
     ("level-up HP", "src/monster_ai.c:85",
      "gain = rn2(4) + 2 + (at_con >= 14), capped so pmaxhp <= 250",
      "level_gain(rng, con)"),
-    ("regeneration", "src/nexthack.c:544",
+    ("regeneration", "src/nexthack.c:549",
      "1 HP every 14/17/20 turns (Co>=16 / Co>=13 / else), halved by ring;"
      " heal_timer runs every turn, so a tick at full HP is lost",
      "regen_period(con, ring); Hero.tick(turns) carries the timer"),
     ("wandering monster", "src/monster_spawn.c:291",
      "upkeep() rolls rn2(amu_taken ? 25 : 70) == 0 each turn; spawns awake (:325)",
      "WANDER_P / WANDER_P_AMULET"),
-    ("rest ('R')", "src/nexthack.c:1223",
+    ("rest ('R')", "src/nexthack.c:1229",
      "rest_step: pass turns until full HP, Weak, a key, or an awake hostile in view",
      "rest_breakeven(con, ring, amulet) = wander_period / regen_period"),
-    ("monster speed", "src/monster_ai.c:1207",
+    ("monster speed", "src/monster_ai.c:1224",
      "banks spd a turn (none 1 in 4 vs a Fast hero); acts per NORMAL_SPEED, twice at most",
      "fight(): mv/pmv points for the monster and the dog"),
     ("monsters per level", "src/monster_spawn.c:146",
@@ -416,30 +416,30 @@ FORMULAS = [
     ("worn set", "src/item.c recompute_gear",
      "every worn '[' piece adds; armor_def saturates at ARMOR_CAP",
      "Hero.recompute() -- one piece per SL_* slot since 1.3"),
-    ("floor enchantment", "src/item.c:1214",
+    ("floor enchantment", "src/item.c:1290",
      "roll = (h >> 5) % 100; +1 if roll < depth, +2 if roll < depth/3",
      "floor_ench(h, depth)"),
-    ("floor BUC", "src/item.c:1221",
+    ("floor BUC", "src/item.c:1297",
      "r = (h >> 11) & 7 -- 5/8 uncursed, 2/8 cursed, 1/8 blessed",
      "floor_buc(h)"),
     ("force bolt", "src/spells.c:95",
      "a cast bolt hits the first monster in line for d(2,12)",
      "bolt_dmg(rng, xlvl)"),
-    ("casting", "src/spells.c:145",
+    ("casting", "src/spells.c:148",
      "Pw is spent first; the cast fails if rn2(20) >= at_int + xlvl",
      "cast_ok(rng, intel, xlvl)"),
-    ("power regen", "src/nexthack.c:555",
+    ("power regen", "src/nexthack.c:560",
      "1 Pw every 8 turns for the Wizard, else 12 (Wi>=14) or 18;"
      " pw_timer runs only while Pw is short",
      "pw_period(wis, wizard); Hero.tick(turns) carries the timer"),
-    ("waking", "src/monster_ai.c:312",
+    ("waking", "src/monster_ai.c:319",
      "a sleeper next to you wakes at once -- with stealth, one turn in three",
      "fight(): asleep at the first blow only if stealthy, 2 in 3"),
     ("backstab", "src/monster_ai.c:196",
      "the Rogue on a sleeper: + rn2(xlvl) + 1 + xlvl/4",
      "fight()"),
-    ("camera", "src/item_use.c:671",
-     "the flash blinds 5..14 turns: no strikes, no dodging (src/monster_ai.c:948)",
+    ("camera", "src/item_use.c:676",
+     "the flash blinds 5..14 turns: no strikes, no dodging (src/monster_ai.c:970)",
      "fight(): flashed at big hitters (bite die >= 6) from Dlvl 20"),
     ("power growth", "src/monster_ai.c:99",
      "each level +2 max Pw (In>=14) or +1, while below 30",
@@ -453,7 +453,7 @@ FORMULAS = [
     ("the Wizard of Yendor", "src/wizard.c:112",
      "wiz_tick: +1 HP a turn, gone under WIZ_FLEE, steals 1 blow in WIZ_STEAL",
      "wiz_level(): bouts on the climb's time, the stairs fight to the death"),
-    ("astral plane", "src/ascend.c:78",
+    ("astral plane", "src/ascend.c:79",
      "3 priests (flat 45 HP) + the field filled to 8 slots from the Amulet's pool",
      "do_astral(): the field at engage, then rn2(3) wrong priests"),
 ]
@@ -465,12 +465,12 @@ def bolt_dmg(rng, xlvl):
 
 
 def cast_ok(rng, intel, xlvl):
-    """src/spells.c:145 -- the Pw is already spent when the mind fumbles"""
+    """src/spells.c:148 -- the Pw is already spent when the mind fumbles"""
     return rng.rn2(20) < intel + xlvl
 
 
 def pw_period(wis, wizard=False):
-    """src/nexthack.c:555 -- the Wizard's mind refills fastest"""
+    """src/nexthack.c:560 -- the Wizard's mind refills fastest"""
     return 8 if wizard else 12 if wis >= 14 else 18
 
 
@@ -523,7 +523,7 @@ def spawn_count(depth):
 
 
 def armor_redux(eff):
-    """src/item.c:487 -- an armour piece shields eff-1 (at least 1)"""
+    """src/item.c:536 -- an armour piece shields eff-1 (at least 1)"""
     return 0 if eff <= 0 else (eff - 1 if eff > 1 else 1)
 
 
@@ -585,8 +585,8 @@ class Hero(object):
         self.rogue = cls.idx == tables.PC_ROGUE
         self.fast = bool(cls.intr & tables.INTR_FAST)   # INTR_FAST (1.9): the Samurai
         self.clock = 0               # turns fought, for Fast's 1 in 4 (game: turns)
-        self.heal_timer = 0          # src/nexthack.c:547, across fights and levels
-        self.pw_timer = 0            # src/nexthack.c:555
+        self.heal_timer = 0          # src/nexthack.c:552, across fights and levels
+        self.pw_timer = 0            # src/nexthack.c:560
         self.wizard = cls.idx == tables.PC_WIZARD
         self.caveman = cls.idx == tables.PC_CAVEMAN   # Fast from XL 7
         self.charges = 0             # the camera's (src/item.c give_item: 50)
@@ -609,7 +609,7 @@ class Hero(object):
                 self.offer(o.cls, o.prop, o.slot)
         self.recompute()
 
-    # -- src/item.c:824 item_find_best_gain + :461 recompute_gear ------------------
+    # -- src/item.c:891 item_find_best_gain + :510 recompute_gear ------------------
     def offer(self, cls, eff, slot=0, silver=False):
         """consider a piece of gear.  Armour is per SLOT since 1.3 (do_wear
         takes off only the piece that slot already holds), so a shield and a
@@ -677,7 +677,7 @@ class Hero(object):
                 self.pw += pwg
 
     def tick(self, turns=1):
-        """`turns` of upkeep()'s regeneration (src/nexthack.c:544-560), on
+        """`turns` of upkeep()'s regeneration (src/nexthack.c:549-560), on
         the game's own timers -- which run across fights and levels.  Until
         2026-12-03 the run model mended (walk // regen_period) after each
         fight and dropped the rest: from Dlvl 6 that kept 84% of a Co 16
@@ -755,7 +755,7 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
         asleep = rng.rn2(2) == 0        # spawns_asleep is a coin from a hash
         # ...but a sleeper next to you wakes before you can strike unless you
         # are stealthy, and even then stirs one turn in three
-        # (src/monster_ai.c:312 still_asleep)
+        # (src/monster_ai.c:319 still_asleep)
         asleep = asleep and hero.stealthy and rng.rn2(3) != 0
     start = hero.hp
     turns = 0
@@ -763,7 +763,7 @@ def fight(rng, hero, mt, depth, asleep=None, pet_dmg=0, mhp=None,
     # the Tourist flashes the big hitters while they cross the room
     if hero.charges and not asleep and mt.dmg >= 6 and depth >= 20:
         hero.charges -= 1
-        blind = rng.rn2(10) + 5         # src/item_use.c:671
+        blind = rng.rn2(10) + 5         # src/item_use.c:676
         turns += 1
         if tick:
             hero.tick()
@@ -963,7 +963,7 @@ def recover(rng, t, hero, mt, depth, opts, walk, log, xp=True):
     if xp:
         hero.gain_xp(rng, mt.xp)
     hero.tick(walk)
-    # src/spells.c:153 healing (1.9 model): a hurt caster with the book
+    # src/spells.c:156 healing (1.9 model): a hurt caster with the book
     # spends the Pw before a potion -- the Pw comes back, a potion does not
     sp_heal = t.SP_HEAL
     while (hero.hp < hero.maxhp * opts.quaff_at and sp_heal in hero.spells
@@ -1006,7 +1006,7 @@ def simulate_run(rng, t, cls, opts, log=None):
 # won at its altar. A death there is reported as this depth: not a floor, so
 # the histograms leave it out and the runs report counts it on its own.
 ASTRAL = 0
-ASTRAL_FIELD = 5    # src/ascend.c:78 -- the plane fills to 8 slots, 3 are priests
+ASTRAL_FIELD = 5    # src/ascend.c:79 -- the plane fills to 8 slots, 3 are priests
 
 
 def do_astral(rng, t, hero, opts, log=None, wz=None):
@@ -1174,10 +1174,10 @@ WANDER_P_AMULET = 25
 def rest_breakeven(con, ring=False, amulet=False):
     """How much a fight may cost before resting stops paying for itself.
 
-    'R' (src/nexthack.c:1223 rest_step) passes turns through the same
-    upkeep() (src/mainentry.c:144) as a wait ('.', src/mainentry.c:127) or a
-    search ('s', src/nexthack.c:1155), so whichever key spends the time,
-    recovery is 1 HP every regen_period turns (src/nexthack.c:544).
+    'R' (src/nexthack.c:1229 rest_step) passes turns through the same
+    upkeep() (src/mainentry.c:149) as a wait ('.', src/mainentry.c:132) or a
+    search ('s', src/nexthack.c:1152), so whichever key spends the time,
+    recovery is 1 HP every regen_period turns (src/nexthack.c:549).
     Meanwhile every turn rolls a wandering monster (src/monster_spawn.c:291).
     Resting is profitable only while
 
@@ -1186,7 +1186,7 @@ def rest_breakeven(con, ring=False, amulet=False):
     i.e. while a fight costs less than wander_period / regen_period HP.
 
     'R' does not dodge that cost, it only times it: an awake hostile coming
-    into view ends the rest before the turn is charged (src/nexthack.c:1257),
+    into view ends the rest before the turn is charged (src/nexthack.c:1277),
     so each wanderer is one ordinary fight with the hero swinging first --
     the fight cmd_rest prices -- rather than free hits on a sleeper."""
     return (WANDER_P_AMULET if amulet else WANDER_P) / float(regen_period(con, ring))
@@ -1352,7 +1352,7 @@ marked with * if the hero lost even one of %d duels.
   it lives (src/monster_ai.c:205) -- not modelled here, so read its row as
   'free XP, paid for in paralysed turns while everything else closes in'.
   The acid blob's row also understates it: it corrodes the weapon you hit
-  it with (src/monster_ai.c:194), a cost that lands on later fights.""")
+  it with (src/monster_ai.c:204), a cost that lands on later fights.""")
 
 
 def _hero_at_depth(t, cls, depth, a, samples=41):
@@ -1426,15 +1426,15 @@ blessed).  Sampled through the game's own item_hash over real cells.
 def cmd_rest(t, a):
     h1("Rest economics: can you heal up between fights?")
     print("""
-'R' rests (src/nexthack.c:1215 rest_step): the turn loop keeps passing turns
-(src/mainentry.c:60) through the same upkeep() as a wait or a search, so it
+'R' rests (src/nexthack.c:1229 rest_step): the turn loop keeps passing turns
+(src/mainentry.c:58) through the same upkeep() as a wait or a search, so it
 saves keypresses, not HP.  Regeneration is 1 HP every 14-20 turns
-(src/nexthack.c:543), and every turn also rolls a wandering monster at
-1/%d -- 1/%d once you carry the Amulet (src/monster_spawn.c:287).
+(src/nexthack.c:549), and every turn also rolls a wandering monster at
+1/%d -- 1/%d once you carry the Amulet (src/monster_spawn.c:291).
 
 The rest ends before the turn is charged when an awake hostile comes into
-view (src/nexthack.c:1249), so a wanderer costs one ordinary fight, not free
-hits -- and wanderers spawn awake (src/monster_spawn.c:321), so the fights
+view (src/nexthack.c:1277), so a wanderer costs one ordinary fight, not free
+hits -- and wanderers spawn awake (src/monster_spawn.c:325), so the fights
 below get no sneak attack.  Resting therefore pays only while an average
 fight costs less than wander_period / regen_period HP:
 """.strip() % (WANDER_P, WANDER_P_AMULET))
@@ -1476,9 +1476,9 @@ fight costs less than wander_period / regen_period HP:
 
   Left out, and pulling opposite ways: 1/%d is the roll, not the arrival
   rate -- a spawn in view, in a shop or onto a full monster list is dropped
-  (src/monster_spawn.c:293-309), so resting is a little cheaper than shown;
+  (src/monster_spawn.c:293-318), so resting is a little cheaper than shown;
   but each HP also costs 14-20 turns of food, and 'R' stops at Weak
-  (src/nexthack.c:1243), which this table does not price.""" % WANDER_P)
+  (src/nexthack.c:1259), which this table does not price.""" % WANDER_P)
 
 
 def cmd_runs(t, a):
@@ -1587,8 +1587,8 @@ guesses, the wall would be an artefact of the guessing.  It does not.
 def cmd_gauntlet(t, a):
     h1("The Amulet gauntlet: is the climb back out actually harder?")
     print("""
-Carrying the Amulet widens the spawn pool by %d floors (src/monster.c:170)
-and triples the wandering-monster rate (src/monster_spawn.c:287).  But the
+Carrying the Amulet widens the spawn pool by %d floors (src/monster.c:176)
+and triples the wandering-monster rate (src/monster_spawn.c:291).  But the
 bite bonus keys off the REAL depth, not the pool depth -- so near the
 surface the dungeon sends its deep servants with shallow teeth.
 """.strip() % t.CLIMB_POOL)

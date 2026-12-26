@@ -149,6 +149,7 @@ void    item_inv_remove(uint8_t s) __banked;     /* the whole entry, a stack too
 void    item_use_one(uint8_t s) __banked;        /* one of a stack is used up */
 int     item_inv_add(const obj_t *o) __banked;   /* 0: the pack is full */
 int     item_floor_place(uint8_t x, uint8_t y, const obj_t *o) __banked;  /* an owned item: finds room */
+void    item_floor_plain(void) __banked;       /* the ground under the hero becomes '.' */
 int     item_pick_worn(char cls) __banked;
 void    item_id_set(uint8_t otyp) __banked;
 uint8_t item_obj_prop(uint8_t otyp) __banked;  /* objtypes[otyp].prop, by value */

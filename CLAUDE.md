@@ -291,7 +291,8 @@ human confirms the wall-clock *feel* (which ZRCP's CPU-pausing reads distort).
 no emulator, seconds to run: the generated sources in `src/` still match their
 tools, `banks.json` still matches what the builds compile (declared modules,
 intact colocate groups, real bank names), `balance.py` can still parse the C
-tables, and the LZ streams still round-trip. Run any of them locally the same
+tables, the LZ streams still round-trip, and `cgcheck.py` still knows the
+compiler's silent fault when it sees it (Gotchas). Run any of them locally the same
 way. What CI cannot catch is the failure this architecture actually produces --
 *the bank loaded garbage* -- which is why a bank change is still re-verified in
 the emulator.
@@ -440,6 +441,17 @@ standing rules, both already satisfied — do not regress them:
   (2026-09-27). The assembler's warning names `2147483647`; both build scripts
   now refuse a module whose log has one. Write such offsets from a lower base
   pointer (`base + 0/1/2`, see `FLOOD_TRY`) instead of a negative index.
+- **SDCC miscompiles an equality test against a GLOBAL byte, with no warning at
+  all** (found 2026-12-26). `tab[k] == g` comes out as `ld hl,_g` / `sub a,(hl)`,
+  and the code after it believes A and HL still hold what they did: so
+  `tab[k] == g || tab[k] == 3` tests the difference against 3, and
+  `if (p->x == g) p->x = 0;` writes the 0 into `g`. On both Spectrums through
+  2.1.1 that made `stash_store` hand out a level's taken items again on every
+  visit, and `art_gift` keep two artifacts from every hero but the lawful; the
+  MSX's generator reaches a global through IY and was right. Copy the global
+  into a local first, or test the constant before it. All three builds compile
+  with `--list` and refuse a module `tools/cgcheck.py` finds the shape in (its
+  header says exactly what it looks for; `selftest` runs in CI).
 - In PowerShell, `Set-Location` does **not** change .NET's cwd: `[IO.File]::ReadAllBytes`
   needs an absolute path.
 - **A byte >= 128 in a string `print_str` draws is a token, not a tile**
@@ -774,9 +786,13 @@ tilemap.
   altar / a sink?" is asked of `item_hero_floor()` (`item.c`), never of
   `terrain()`: until 2026-11-10 a corpse fallen on the Astral altar refused
   the Amulet's offering. The offering, the sacrifice, the prayer, the drop's
-  flash and a ring down the sink ask it; sitting on a throne, quaffing from
-  a sink, digging a grave and the altar's sense on stepping still read
-  `lvl[][]`. What changes for good rides the dug pool:
+  flash, a ring down the sink and, since 2.1.2, digging down ask it (it answers
+  `.` for the level's own items, which lie on plain floor); sitting on a throne,
+  quaffing from a sink and the altar's sense on stepping still read
+  `lvl[][]`. **A cell under the hero is made plain floor by
+  `item_floor_plain()`**, never by writing `lvl[][]`: with an item on it the
+  floor goes into its `och`, where the write erased the item from the map and
+  picking it up brought the grave back. What changes for good rides the dug pool:
   a vanished throne or sink and a dug-up grave are `DUG_FLOOR`, and a sink that
   gave up its ring a `DUG_MARK`. Two-part news uses `msg_more` (`platform.c`),
   NetHack's --More--; the 128K borrows the right end of row 1 for the prompt
@@ -825,7 +841,12 @@ tilemap.
   the prayer, the score) and `amu_taken` is "gone from Dlvl 50" (that floor stops
   growing one; the `CLIMB_POOL` spawn pool, the faster wanderers and the Wizard of
   Yendor). Before, one meant the other; a way for the Amulet to leave the pack
-  must clear `has_amulet` only. **Once taken there is exactly one Amulet**, in the
+  must clear `has_amulet` only. **`gen_level` lays the prize whether it was taken
+  or not** -- the Amulet, and the mines' luckstone, which lies the same way -- and
+  `apply_item_persistence` takes it off once the spawns, the altar, the fountain
+  and the furniture have read the map (2.1.2): with plain floor in its place the
+  level came out another one, its kills charged to the wrong monsters.
+  **Once taken there is exactly one Amulet**, in the
   pack or in the Wizard's hands (`wiz.amu`) -- never on a floor, where a stash
   could forget it: his death puts it straight back in the pack (with all 26
   letters taken it goes with him, and he rises holding it). The fuzzer checks
@@ -1042,7 +1063,10 @@ tilemap.
   A type is learned by use, by watching it work (a wand that hit something, a
   ring that acted — `ring_noticed`), or by a scroll of identify.
 - `w`/`W` equip the **best** carried weapon/armour (highest
-  `prop + ench - ero`). `P` **asks** which ring or amulet — choosing for the
+  `prop + ench - ero`). `w` takes a weapon you know is cursed only when there is
+  no other, and `W` passes over a slot whose piece is welded on (2.1.2): it used
+  to insist on that slot's best and leave the helm and boots in the pack for
+  ever. `P` **asks** which ring or amulet — choosing for the
   player would reveal an unknown ring's worth. The combat globals (`weapon_dmg`,
   `armor_def`, `ac`) are recomputed by `recompute_gear()` from the worn items;
   only the ring of protection adds to them. The other rings are pure effects,
@@ -1153,15 +1177,20 @@ tilemap.
   the menu waited for two *different* types) -- and derives its
   prompt from the class (pseudo-classes: `'P'` rings + wearable amulets not
   already on, `'C'`
-  wands for charging, `'T'` whatever is worn or wielded). These set `acted`/`turns` themselves, so a cancel or a
-  no-op costs no turn.
+  wands for charging, `'T'` whatever is worn or wielded). These, and since 2.1.2
+  `,` `w` `W`, set `acted`/`turns` themselves, so a cancel or a
+  no-op costs no turn -- `main()` charges nobody. **A choice made, the list is
+  taken off the screen there and then** (`menu_done`; `do_cast` does the same):
+  what the verb asks next, a direction or a spot, is asked over the map.
 - **Every teleport of the hero goes through `hero_teleport()`** (`nexthack.c`):
   the scroll, the trap, the spell and teleportitis. It is where teleport control
   asks; assigning `hero_x/y` from `level_random_floor` anywhere else would
   silently bypass the ring. `level_random_floor` only returns a square `tele_ok`
   accepts -- ground, no door, nobody there -- because a room rect is FOV metadata,
   not a promise: the cavern/crypt/temple rects hold rock and walls, and the mines
-  scatter pillars. Twelve refused rolls fall back to a map sweep.
+  scatter pillars. Twelve refused rolls fall back to a map sweep. Asking, it
+  draws the map first (2.1.2): a teleport comes in the middle of a turn, with
+  the last step, or the new floor, not on the screen yet.
 - **Items the hero owned never just vanish.** `floor_drop` says no to a taken
   cell or a full floor (`MAXFLOOR` 8); for a thrown weapon or a nymph's loot use
   `floor_place` (`item_floor_place` from `item_use.c`), which tries the
@@ -1220,7 +1249,15 @@ tilemap.
   is not where the field was flooded from: they went on stepping toward the
   empty square (proven in ZEsarUX: a rat stepped away from where you had
   landed), and the dog could step onto you. Any new way a monster moves the
-  hero is caught by the same test. A kill's tool is
+  hero is caught by the same test. The 128K's `blocked` loop floods after the
+  pass, from where you are by then, but a boxed-in monster may find you beside
+  it: every enemy's turn there begins with `strikes()` (2.1.2), for
+  `step_to_hero` minds monsters and not the hero, and put it on your square.
+  **A bite that costs you turns must not land again while it lasts**: the
+  homunculus's `ATK_SLEEP` added 3-6 turns one bite in three against the one
+  that passes, and held a hero under for 132 turns, so it skips a sleeper
+  (2.1.2; the fuzzer's `stall` found it, and it is how the next one will show).
+  A kill's tool is
   `kill_tool(x, y, mch)` (`item_use.c`): the dwarf's pick-axe, one in three,
   and the unicorn's horn. Corpses: the spider poisons, the pudding burns, the
   mechanic toggles `INTR_FAST`. **Tile space is nearly gone**: since the
@@ -1339,7 +1376,19 @@ tilemap.
   corridor not yet seen; the goal must have been. It never steps onto a found
   trap or into a monster it would strike, and a blow, confusion, sleep or a
   step that lands elsewhere ends it. The 128K's dog refloods before it reads
-  the field, so travel's flood never misleads it.
+  the field, so travel's flood never misleads it. **A blow ends a rest or a dig
+  too** (2.1.2): a blind hero sees nobody coming, and rested until he was dead.
+  `rest_step` keeps the HP its last turn left (`rest_hp`) and marks in `resting`,
+  with a bit of its own (`RESTED`, 4), that there was one -- so test 1 and 2
+  through `resting & 3`. The point a turn that poison takes is no blow, and a
+  rest goes on through it; but neither starts under a poison that would outlast
+  his HP, as neither does at Weak.
+- **A message must fit 32 columns** on the 128K and the MSX, whose row 0 has no
+  more: `print_str` clips the rest. The longest monster names are 16 ("quantum
+  mechanic", "Wizard of Yendor"), and every message with one was cut to fit it
+  in 2.1.2, a last stop apart. An object's name can pass the row by itself
+  ("blessed corroded +3 dragon scale"), so the verb before it is short, and a
+  scroll's look goes without "labeled" there.
 
 ### Sound (`sfx.c`)
 - Beeper effects via z88dk's `bit_beepfx`. The effects are cycle-timed for 3.5 MHz, so

@@ -159,7 +159,7 @@ void sink_ring(uint8_t s) __banked
     case O_RAGGR:     m = "Flies buzz angrily at the sink!";   break;
     case O_RTPORT:
         m = "The sink vanishes.";
-        lvl[y][x] = '.';
+        item_floor_plain();
         dug_add(x, (uint8_t)(y | DUG_FLOOR));
         map_flush = 1;
         break;
@@ -208,7 +208,7 @@ void grave_dig(void) __banked
 {
     uint8_t x = (uint8_t)hero_x, y = (uint8_t)hero_y, k;
     obj_t o;
-    lvl[y][x] = '.';
+    item_floor_plain();                 /* and what lies on it stays (2.1.2) */
     dug_add(x, (uint8_t)(y | DUG_FLOOR));
     map_flush = 1;
     if (alignment == 0) {

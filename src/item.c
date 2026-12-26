@@ -306,24 +306,30 @@ static obj_t   held_obj[MAXMON];
 static uint8_t held_has[MAXMON];
 static void    held_dump(void);       /* defined with the nymph code, below */
 
+/* `prev` is a local on purpose: tested against the global itself, zsdcc built
+ * this function wrong on both Spectrums (CLAUDE.md, Gotchas; tools/cgcheck.py
+ * looks for it in every build). No slot ever read as free, and freeing one
+ * zeroed stash_prev instead: what you took off a level's floor was there again
+ * on every visit (until 2.1.2). */
 static void stash_store(void)
 {
     uint8_t i, v = STASH_SLOTS, free_ = STASH_SLOTS;
-    if (stash_prev == 0) return;      /* nothing banked yet (boot / new game) */
+    uint8_t prev = stash_prev;
+    if (prev == 0) return;            /* nothing banked yet (boot / new game) */
     for (i = 0; i < STASH_SLOTS; i++) {
-        if (stash[i].lvl == stash_prev) { v = i; break; }
+        if (stash[i].lvl == prev) { v = i; break; }
         if (stash[i].lvl == 0 && free_ == STASH_SLOTS) free_ = i;
     }
     if (v == STASH_SLOTS) v = (free_ != STASH_SLOTS) ? free_ : 0;
-    if (v == 0 && free_ == STASH_SLOTS && stash[0].lvl != stash_prev) {
+    if (v == 0 && free_ == STASH_SLOTS && stash[0].lvl != prev) {
         for (i = 1; i < STASH_SLOTS; i++)          /* evict the oldest */
             if (stash[i].tick < stash[v].tick) v = i;
     }
     if (floor_n == 0) {               /* an empty floor frees the slot */
-        if (stash[v].lvl == stash_prev) stash[v].lvl = 0;
+        if (stash[v].lvl == prev) stash[v].lvl = 0;
         return;
     }
-    stash[v].lvl  = stash_prev;
+    stash[v].lvl  = prev;
     stash[v].n    = floor_n;
     stash[v].tick = ++stash_clock;
     for (i = 0; i < floor_n; i++) stash[v].it[i] = floor_obj[i];
@@ -393,8 +399,17 @@ static void floor_pick(uint8_t i)    /* remove entry i, restoring its terrain */
     floor_n--;
 }
 
+/* the map chars that are an item lying there, each its class */
+static uint8_t is_item(char c)
+{
+    return (uint8_t)(c == '"' || c == ')' || c == '[' || c == '!' || c == '*' ||
+                     c == '%' || c == '?' || c == '=' || c == '/' || c == '&' ||
+                     c == '(');
+}
+
 /* What the hero stands on, under whatever lies there: floor_drop shows an
- * item by writing its class over the cell, and keeps the terrain in och.
+ * item by writing its class over the cell, and keeps the terrain in och. The
+ * level's own items, in no list, lie on plain floor.
  * "Am I on an altar (a sink)?" is asked here. Read from terrain(), a corpse
  * fallen on the altar -- or a ring dropped there to see it flash -- hid the
  * altar from the Amulet's offering, the sacrifice and the prayer until you
@@ -402,10 +417,22 @@ static void floor_pick(uint8_t i)    /* remove entry i, restoring its terrain */
 static char hero_floor(void)
 {
     int fi = floor_find((uint8_t)hero_x, (uint8_t)hero_y);
-    return fi >= 0 ? (char)floor_obj[fi].och : terrain(hero_x, hero_y);
+    char c;
+    if (fi >= 0) return (char)floor_obj[fi].och;
+    c = terrain(hero_x, hero_y);
+    return is_item(c) ? '.' : c;
 }
 
 char item_hero_floor(void) __banked { return hero_floor(); }
+
+/* The ground under the hero turns to plain floor -- a grave dug up, a sink
+ * gone -- and what lies on it stays lying there, on the map too. */
+void item_floor_plain(void) __banked
+{
+    int fi = floor_find((uint8_t)hero_x, (uint8_t)hero_y);
+    if (fi >= 0) floor_obj[fi].och = '.';
+    else         lvl[hero_y][hero_x] = '.';
+}
 
 /* Put down something the HERO owned -- a thrown weapon, a nymph's loot -- so
  * that it cannot simply vanish. floor_drop says no to a taken cell, and a
@@ -472,6 +499,14 @@ static int gear_eff(const obj_t *o)
  * as progress even when the reduction has topped out. */
 #define ARMOR_CAP 10
 
+/* The displayed AC with a piece worth eff on. It stops at 0, however the pack
+ * is ordered: a piece worth more than what was left used to count for nothing
+ * (until 2.1.2), so the same suit read AC 0 or AC 3 by its letters. */
+static uint8_t ac_less(uint8_t a, uint8_t eff)
+{
+    return eff < a ? (uint8_t)(a - eff) : 0;
+}
+
 static void recompute_gear(void)
 {
     uint8_t i, base_ac = 10, redux = 0;
@@ -497,7 +532,7 @@ static void recompute_gear(void)
             else if (inv[i].otyp == O_SILVSABER)
                 art_fx = AF_SILVER;
         } else if (t->cls == '[') {
-            if ((uint8_t)eff <= base_ac) base_ac -= (uint8_t)eff;
+            base_ac = ac_less(base_ac, (uint8_t)eff);
             if (eff > 0) redux += (uint8_t)(eff > 1 ? eff - 1 : 1);
         } else if (t->cls == '=') {
             /* Only protection armours you. Every ring used to add its
@@ -505,7 +540,7 @@ static void recompute_gear(void)
              * with two ring types, silly once there is a blessed ring of
              * hunger. (tools/balance.py mirrors this.) */
             if (inv[i].otyp == O_PROTECT) {
-                if ((uint8_t)eff <= base_ac) base_ac -= (uint8_t)eff;
+                base_ac = ac_less(base_ac, (uint8_t)eff);
                 redux += (uint8_t)eff;
             }
             if (inv[i].otyp == O_REGEN)
@@ -703,7 +738,13 @@ static const char *obj_desc(const obj_t *o)
     } else if (has_looks(t->cls) && !id_is(o->otyp)) {
         /* unidentified: this game's look plus the class noun */
         if (t->cls == '?') {        /* "scrolls labeled X": the s is not last */
+#ifdef __ZXNEXT
             s = pl ? "scrolls labeled " : "scroll labeled ";
+#else
+            s = pl ? "scrolls " : "scroll ";    /* 32 columns: the label is what
+                                                 * tells two apart, and a list
+                                                 * cut it off (until 2.1.2) */
+#endif
             while (*s) *p++ = *s++;
             pl = 0;
         }
@@ -800,8 +841,9 @@ static int worn_with(char cls, uint8_t slot)
  * beside the catalogue they read) ---- */
 
 /* Set by item_find_best and item_find_best_gain: the choice passed over a better piece
- * because a two-hander and a shield exclude each other -- so the refusal can
- * say why instead of claiming you already have your best. */
+ * because a two-hander and a shield exclude each other (1), or because a cursed
+ * one is in its place (2) -- so the refusal can say why instead of claiming you
+ * already have your best. */
 uint8_t item_blocked;     /* BSS: resident, so item_wear.c reads it */
 
 /* index of the strongest item of a class (highest prop + ench - erosion), so
@@ -810,7 +852,12 @@ uint8_t item_blocked;     /* BSS: resident, so item_wear.c reads it */
  * An artifact outranks every ordinary weapon. 'w' chooses for the player, and
  * a number cannot see what an artifact is for: a +2 long sword (7) would tie
  * Sunsword and could beat Sting, so the god's gift might never be wielded.
- * Among artifacts the number decides again. */
+ * Among artifacts the number decides again.
+ *
+ * A weapon you KNOW is cursed comes after every other: it would weld itself to
+ * your hand. 'w' used to weigh the numbers alone, and gave up a sound dagger
+ * for a sword that said "cursed" in the pack (2.1.2). With nothing else to
+ * wield it is still yours to take. */
 int item_find_best(char cls) __banked
 {
     int best = -1, bestval = -999, skipped = -999;
@@ -821,6 +868,7 @@ int item_find_best(char cls) __banked
         if (objtypes[inv[i].otyp].cls != cls) continue;
         v = (int)objtypes[inv[i].otyp].prop + inv[i].ench - inv[i].ero;
         if (is_artifact(inv[i].otyp)) v += 100;
+        if (buc_seen(&inv[i]) && buc_st(&inv[i]) == BUC_CURSE) v -= 300;
         if (shield && objtypes[inv[i].otyp].slot == SL_TWOHAND) {
             if (v > skipped) skipped = v;     /* it needs the shield's hand */
             continue;
@@ -834,7 +882,12 @@ int item_find_best(char cls) __banked
 /* The unworn piece that improves the SET most: the biggest gain over whatever
  * already occupies its slot. One W at a time therefore assembles a suit --
  * shield, then helm, then boots -- instead of swapping the body armour, and
- * it never asks a question the old one-suit version did not ask. */
+ * it never asks a question the old one-suit version did not ask.
+ *
+ * A slot whose piece is cursed is passed over: that one is welded on. The best
+ * gain may be there and still be out of reach -- 'W' chose it, was told so, and
+ * left every other piece in the pack for ever (until 2.1.2). item_blocked is 2
+ * for that, so the refusal can say it when nothing else is left to wear. */
 int item_find_best_gain(void) __banked
 {
     int best = -1, bestgain = 0;
@@ -848,11 +901,17 @@ int item_find_best_gain(void) __banked
         slot = objtypes[inv[i].otyp].slot;
         w = find_worn_slot(slot);
         gain = gear_eff(&inv[i]) - (w >= 0 ? gear_eff(&inv[w]) : 0);
+        if (gain <= bestgain) continue;
         if (both && slot == SL_SHIELD) {      /* no hand left to hold it */
-            if (gain > 0) item_blocked = 1;
+            item_blocked = 1;
             continue;
         }
-        if (gain > bestgain) { bestgain = gain; best = (int)i; }
+        if (w >= 0 && buc_st(&inv[w]) == BUC_CURSE) {
+            inv[w].buc |= BUC_KNOWN;          /* welded on, and now you know */
+            item_blocked = 2;
+            continue;
+        }
+        bestgain = gain; best = (int)i;
     }
     return best;
 }
@@ -994,9 +1053,12 @@ static uint8_t art_gift(void)
     for (k = 0; k < 5; k++)
         if (art_given & (uint8_t)(1u << k)) gifts++;
     if (xlvl < 3 || luck < 0 || rn2((uint8_t)(4 + 8 * gifts)) != 0) return 0;
+    /* ART_ANY is tested first on purpose: after the test against the global,
+     * zsdcc compared the wrong byte with it on both Spectrums (CLAUDE.md,
+     * Gotchas), and Trollsbane and Dragonbane came to the lawful alone. */
     for (k = 0; k < 5; k++)
         if (!(art_given & (uint8_t)(1u << k)) &&
-            (art_align[k] == alignment || art_align[k] == ART_ANY))
+            (art_align[k] == ART_ANY || art_align[k] == alignment))
             cand[n++] = k;
     if (n == 0) return 0;
     k = cand[rn2(n)];
@@ -1046,17 +1108,17 @@ static void sacrifice(uint8_t s)
         msg(n ? "You feel your burdens lift." : "You feel watched over.");
         break; }
     case 1: {                       /* bless + sharpen the wielded weapon */
-        uint8_t i;
-        for (i = 0; i < inv_count; i++)
-            if (inv[i].worn && objtypes[inv[i].otyp].cls == ')') {
-                inv[i].buc = BUC_BLESS | BUC_KNOWN;
-                if (inv[i].ench < 5) inv[i].ench++;
-                inv[i].ero = 0;
-                recompute_gear();
-                break;
-            }
-        msg("Your weapon gleams blue.");
-        break; }
+        int i = pick_worn(')');
+        if (i >= 0) {
+            inv[i].buc = BUC_BLESS | BUC_KNOWN;
+            if (inv[i].ench < 5) inv[i].ench++;
+            inv[i].ero = 0;
+            recompute_gear();
+            msg("Your weapon gleams blue.");
+            break;
+        } }
+        /* bare hands: the boon falls through to the next one (2.1.2; a weapon
+         * nobody held used to gleam) */
     case 2:                         /* mend body and spirit */
         php = pmaxhp; pw = pmaxpw;
         msg("A warm glow restores you.");
@@ -1238,11 +1300,17 @@ static void resolve_floor(uint8_t x, uint8_t y, obj_t *o)
     gen_buc(o, h);
 }
 
-/* shop value of an object: catalogue base price plus a little per enchant */
+/* Shop value of an object: catalogue base price, plus a little per enchantment
+ * or per charge of a wand. Only the classes whose ench is one of those: a
+ * corpse's is its monster's letter, the camera's its film, a scroll of scare
+ * monster's the mark that it was picked up once. A dragon's corpse sold for
+ * 171 gold until 2.1.2. */
 static uint16_t item_price(const obj_t *o)
 {
     uint16_t p = objtypes[o->otyp].price;
-    if (o->ench > 0) p = (uint16_t)(p + (uint16_t)o->ench * 5u);
+    char c = objtypes[o->otyp].cls;
+    if (o->ench > 0 && (c == ')' || c == '[' || c == '=' || c == '/'))
+        p = (uint16_t)(p + (uint16_t)o->ench * 5u);
     return p;
 }
 
@@ -1293,7 +1361,7 @@ void steal_item(uint8_t mi) __banked
     }
     if (n == 0 || held_has[mi]) return;     /* nothing loose / her hands are full */
     s = cand[rn2(n)];
-    msg2("She steals ", obj_desc(&inv[s]), "!");
+    msg2("Stolen: ", obj_desc(&inv[s]), "!");
     held_obj[mi] = inv[s];
     held_has[mi] = 1;
     inv_remove(s);
@@ -1404,7 +1472,12 @@ const char *floor_item_desc(void) __banked
     return floor_item_desc_at((uint8_t)hero_x, (uint8_t)hero_y);
 }
 
-void do_pickup(void) __banked
+static uint8_t pack_full(void) { msg("Your pack is full."); return 0; }
+
+/* Take what lies here. 1 = something was done, which is a turn; a refusal is
+ * not one, as with the other item verbs (main() charged it whatever happened
+ * until 2.1.2, and the monsters moved on "Nothing here to pick up."). */
+static uint8_t pick_up(void)
 {
     char c = terrain(hero_x, hero_y);
     obj_t o;
@@ -1412,10 +1485,9 @@ void do_pickup(void) __banked
 
     int fi;
 
-    if (c != '"' && c != ')' && c != '[' && c != '!' && c != '*' &&
-        c != '%' && c != '?' && c != '=' && c != '/' && c != '&' && c != '(') {
+    if (!is_item(c)) {
         msg("Nothing here to pick up.");
-        return;
+        return 0;
     }
 
     fi = floor_find((uint8_t)hero_x, (uint8_t)hero_y);
@@ -1423,25 +1495,25 @@ void do_pickup(void) __banked
         o = floor_obj[fi].o;                /* touched as a copy: a pack too full
                                              * for it leaves the floor's alone */
         dust = scare_touch(&o);
-        if (!inv_room(&o)) { msg("Your pack is full."); return; }
+        if (!inv_room(&o)) return pack_full();
         if (dust) {
             msg("The scroll turns to dust!");
             floor_pick((uint8_t)fi);        /* dust: gone, the floor restored */
-            return;
+            return 1;
         }
         inv_add(&o);
         msg2("Got ", obj_desc(&o), ".");
         sfx_pick();
         floor_pick((uint8_t)fi);            /* removes it + restores the terrain */
-        return;
+        return 1;
     }
 
     resolve_floor((uint8_t)hero_x, (uint8_t)hero_y, &o);
     if (scare_touch(&o)) {                  /* a cursed one, fresh */
-        if (!inv_room(&o)) { msg("Your pack is full."); return; }
+        if (!inv_room(&o)) return pack_full();
         msg("The scroll turns to dust!");
         level_take_item((uint8_t)hero_x, (uint8_t)hero_y);
-        return;
+        return 1;
     }
 
     /* In a shop, picking an item up buys it: confirm first (so you don't waste
@@ -1461,7 +1533,7 @@ void do_pickup(void) __banked
         }
         if (gold < price) {
             msg_num("Too dear (", price, "g).");
-            return;
+            return 0;
         }
         clear_line(0, C_BLACK);                       /* compose the prompt */
         x = print_str(0, 0, "Buy ", C_WHITE | C_BRIGHT);
@@ -1472,16 +1544,16 @@ void do_pickup(void) __banked
         print_str(x, 0, "g? y/n", C_WHITE | C_BRIGHT);
         key_wait_up();                              /* release the ',' */
         k = getkey();
-        if (k != 'y' && k != 'Y') { msg("You leave it on the shelf."); return; }
-        if (!inv_add(&o)) { msg("Your pack is full."); return; }
+        if (k != 'y' && k != 'Y') { msg("You leave it on the shelf."); return 0; }
+        if (!inv_add(&o)) return pack_full();
         gold = (uint16_t)(gold - price);
         level_take_item((uint8_t)hero_x, (uint8_t)hero_y);
         msg_num("You buy it for ", price, " gold.");
         sfx_gold();
-        return;
+        return 1;
     }
 
-    if (!inv_add(&o)) { msg("Your pack is full."); return; }
+    if (!inv_add(&o)) return pack_full();
     level_take_item((uint8_t)hero_x, (uint8_t)hero_y);
 
     if (c == '"' && o.otyp == O_AMULET) {
@@ -1499,6 +1571,12 @@ void do_pickup(void) __banked
         msg2("Got ", obj_desc(&o), ".");        /* short, so 23-char names fit 32 cols */
         sfx_pick();
     }
+    return 1;
+}
+
+void do_pickup(void) __banked
+{
+    if (pick_up()) { acted = 1; turns++; }
 }
 
 /* Sell an item to the shopkeeper for half its price (only inside a shop). Shows
@@ -1675,16 +1753,21 @@ void show_inventory(void) __banked
             char cls = objtypes[inv[i].otyp].cls;
             uint8_t row = (uint8_t)(4 + (i % 13));
             uint8_t cx  = (uint8_t)(i < 13 ? 2 : 42);
+            /* a column is 38 wide once there are two, and a name stops in
+             * time: the longest ran into the second (until 2.1.2) */
+            uint8_t end = (uint8_t)(inv_count > 13 ? cx + 38 : TM_W);
             uint8_t x;
             puttile(cx, row, tile_for(cls));    /* the item's graphic tile */
             putcell((uint8_t)(cx + 2), row, (uint8_t)('a' + i), C_WHITE | C_BRIGHT);
             x = print_str((uint8_t)(cx + 3), row, " - ", C_WHITE);
-            x = print_str(x, row, obj_desc(&inv[i]), C_WHITE | C_BRIGHT);
+            x = print_upto(x, row, obj_desc(&inv[i]), (uint8_t)(end - 1),
+                           C_WHITE | C_BRIGHT);
             if (inv[i].worn) {
                 const char *w = (cls == ')') ? " (wielded)" :
                                 (cls == '[' || cls == '(') ? " (worn)" :
                                 (cls == '=') ? " (on hand)" :
                             (cls == '"') ? " (on neck)" : "";
+                if (x > (uint8_t)(end - 10)) w = "*";    /* no room: as the 128K */
                 print_str(x, row, w, C_CYAN | C_BRIGHT);
             }
         }
@@ -1718,7 +1801,8 @@ void show_inventory(void) __banked
             puttile(0, row, tile_for(cls));    /* the item's graphic tile */
             putcell(2, row, (uint8_t)('a' + i), C_WHITE | C_BRIGHT);
             x = print_str(3, row, " ", C_WHITE);
-            x = print_str(x, row, obj_desc(&inv[i]), C_WHITE | C_BRIGHT);
+            x = print_upto(x, row, obj_desc(&inv[i]),    /* room for the '*' */
+                           (uint8_t)(TM_W - inv[i].worn), C_WHITE | C_BRIGHT);
             if (inv[i].worn)                   /* '*' marks an equipped item */
                 print_str(x, row, "*", C_CYAN | C_BRIGHT);
         }
@@ -1842,6 +1926,17 @@ static const char *pick_prompt(char cls)
     return "Which item?";
 }
 
+/* A choice made, the list leaves the screen at once: what the command asks
+ * next -- a direction, a second list, the spot to teleport to -- is asked over
+ * the map. It was asked over the list, which only the end of the turn took off
+ * (until 2.1.2): you aimed a wand at a monster you could not see. */
+static int menu_done(int k)
+{
+    draw_status();                   /* the 128K's list took these rows too */
+    draw_map();
+    return k - 'a';
+}
+
 #ifdef __ZXNEXT
 int select_item(char cls) __banked
 {
@@ -1878,7 +1973,7 @@ int select_item(char cls) __banked
     menu_tail_clear();
     if (k >= 'a' && (uint8_t)(k - 'a') < inv_count &&
         cls_match((uint8_t)(k - 'a'), cls))
-        return k - 'a';
+        return menu_done(k);
     return -2;
 }
 #else
@@ -1919,7 +2014,7 @@ int select_item(char cls) __banked
     key_wait_up();
     if (k >= 'a' && (uint8_t)(k - 'a') < inv_count &&
         cls_match((uint8_t)(k - 'a'), cls))
-        return k - 'a';
+        return menu_done(k);
     return -2;
 }
 #endif

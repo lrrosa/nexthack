@@ -8,6 +8,93 @@ Every release ships its binaries — `nexthack.nex` (ZX Spectrum Next),
 `nexthack128.tap` (ZX Spectrum 128K) and, from 2.1.0, `nexthackmsx.rom`
 (MSX) — on the [Releases](https://github.com/lrrosa/nexthack/releases) page.
 
+## [Unreleased]
+
+**A full bug hunt over 2.1.1, and everything it found, fixed.** Two of
+the bugs were the compiler's: on both Spectrums it had silently built two
+functions wrong, so the things you took off a level's floor were there
+again on every visit, and the gods kept some of their artifacts from most
+heroes. The rest are the game's own, from a rest that a blind hero did not
+survive to a rat's corpse that sold for 286 gold. Each fix was proven in
+an emulator on the three machines. **Saves are unchanged**: 2.1.1 and this
+version load each other's.
+
+### Fixed
+- **Things you had picked up came back** (Next and 128K): something that
+  lay on a level's floor when you left it — a kill's loot, a thing you had
+  dropped — was there again on every later visit, even after you had come
+  back and taken it. One wand could be collected over and over.
+- **The gods held gifts back** (Next and 128K): Trollsbane and Dragonbane,
+  which belong to no god, came to lawful heroes only, and the rest had two
+  fewer artifacts to hope for from a sacrifice.
+- **A blind hero rested until he was dead.** `R` and the pick-axe stop when
+  an enemy comes into view, and the blind see none: the rest went on while
+  a jackal ate him. A blow ends either now. And neither will start under a
+  poison that would outlast your hit points, as neither does when you are
+  weak with hunger: *The poison is killing you!* leaves you the turn to
+  pray in.
+- **A homunculus could keep you asleep until you died.** Its bite put you
+  to sleep again while you slept, faster than the sleep wore off: in one
+  test the hero lay there for 132 turns. A sleeper is not put to sleep
+  again now, as in NetHack, and a bite that does it costs three to six
+  turns.
+- **A corpse sold for a fortune**: a rat's for 286 gold, a dragon's for
+  171, where a corpse is worth 1. The price took the monster's letter for
+  an enchantment. The expensive camera's film no longer counts either, so
+  it sells for 100 instead of up to 225.
+- **A monster in a locked doorway could not be hit**: it bit you while
+  every blow back was *This door is locked.*
+- **A monster could end its turn on your own square** (128K and MSX), when
+  a quantum mechanic had just flung you beside it.
+- **`W` gave up on the whole suit** when one cursed piece was in the way,
+  and left the helmet and the boots in the pack for good. It passes over
+  the slot that is stuck now, and `w` and `W` no longer let go of a cursed
+  piece whose curse you had not found out.
+- **Dlvl 50 and the mines' last level changed once you had taken their
+  prize**: other monsters stood in other places, and your kills there were
+  charged to the wrong ones. They stay as they were now.
+- **AC depended on the order of the pack**: the same suit could read AC 0
+  or AC 3 by its letters. The protection itself was always right.
+- **The camera set the floating eye drifting and the mimic walking about**
+  (128K and MSX) — a "potion" that strolled across the room.
+- **A teleport you control asked for its spot over the old map**: the
+  level you had just fallen from, or a room without the monster that had
+  just moved. You choose on the map as it is.
+- **A menu stayed on the screen over the next question**, so you aimed a
+  wand or a spell at a monster you could not see.
+- **`;` said *You have not seen that spot.*** of a monster telepathy was
+  showing you there.
+- **The luck a throne takes** was the wrong way round: from a luck of one it
+  took two, and left you unlucky; from more it took one. It takes one or
+  two now, and never more than you have.
+- **Something lying on a grave or a sink vanished** from the map when the
+  grave was dug up or the sink went, though it was still there to pick up.
+- **The pick-axe would not dig down where something lay.** It does now, and
+  a grave with something on it opens like any other, to the wand of digging
+  too.
+- Smaller ones: a restored game showed no *Hungry* until its first turn;
+  the amulet of life saving left a starved hero starving; a prayer was
+  spent on the blindfold you were wearing; `w` chose a weapon you knew to
+  be cursed over a sound one; the potion of sleeping ignored free action;
+  *Your weapon gleams blue* with no weapon in hand; bumping a wall from
+  the mine entrance or the luckstone said only *It's a wall.*
+
+### Changed
+- **`,` `w` and `W` cost no turn when nothing happens** — an empty square,
+  a full pack, already wearing your best — as the other item commands never
+  did.
+- **Messages fit the 128K's and the MSX's 32 columns.** Some seventy lines
+  lost their ends there with the longer names, so the wording is shorter:
+  *The quantum mechanic claws you!*, *Wear*, *Take off*, *Stolen:*. A very
+  long item name can still lose its last letters. In the inventory an
+  equipped item keeps its `*` on the 128K and the MSX, and on the Next a
+  long name no longer runs into the second column.
+- **The builds refuse a module the compiler got wrong.** All three compile
+  with a listing now, and `tools/cgcheck.py` reads it for the fault behind
+  the first two bugs: a byte compared with a global one, after which the
+  compiler believes two registers still hold what they did. Every module of
+  the three builds passes.
+
 ## [2.1.1] — 2026-12-12
 
 **The MSX catches up.** 2.1.0's MSX preview could not save, played no

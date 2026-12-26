@@ -72,14 +72,14 @@ start_game:
         case 'n': try_move(+1, +1); break;            /* down-right */
 
         /* NetHack-style commands (debounced: one press = one action) */
-        case ',': do_pickup();      turns++; acted = 1; key_wait_up(); break;
-        case 'w': do_wield();       turns++; acted = 1; key_wait_up(); break;
-        case 'W': do_wear();        turns++; acted = 1; key_wait_up(); break;
-        case 'P': do_puton();       key_wait_up(); break;   /* sets its own turn */
-        case 'T': do_takeoff();     key_wait_up(); break;   /* so does this one */
-        case 'q': do_quaff();       key_wait_up(); break;   /* set acted/turns */
-        case 'e': do_eat();         key_wait_up(); break;   /* themselves, so a */
-        case 'r': do_read();        key_wait_up(); break;   /* cancel costs none */
+        case ',': do_pickup();      key_wait_up(); break;   /* these set acted */
+        case 'w': do_wield();       key_wait_up(); break;   /* and turns them- */
+        case 'W': do_wear();        key_wait_up(); break;   /* selves, so a    */
+        case 'P': do_puton();       key_wait_up(); break;   /* cancel or a     */
+        case 'T': do_takeoff();     key_wait_up(); break;   /* refusal costs   */
+        case 'q': do_quaff();       key_wait_up(); break;   /* no turn         */
+        case 'e': do_eat();         key_wait_up(); break;
+        case 'r': do_read();        key_wait_up(); break;
         case 't': do_throw();       key_wait_up(); break;   /* throw a weapon   */
         case 'z': do_zap();         key_wait_up(); break;   /* zap a wand       */
         case 'a': do_apply();       key_wait_up(); break;   /* apply a tool     */

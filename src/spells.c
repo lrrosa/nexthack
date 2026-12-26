@@ -95,7 +95,7 @@ static void spell_ray(uint8_t sp, int dx, int dy)
             hit_monster((uint8_t)mi, (uint8_t)(rn2(12) + rn2(12) + 2));
         } else {                     /* SP_SLEEP */
             m_sleep[mi] = (uint8_t)(rn2(8) + 6);
-            msg2("The ", mon_name(m_type[mi]), " falls asleep.");
+            msg2("The ", mon_name(m_type[mi]), " is asleep.");
         }
         return;
     }
@@ -135,6 +135,9 @@ void do_cast(void) __banked
         return;
     }
     if (pw < sp_cost[idx]) { msg("You lack the power."); return; }
+    draw_map();                          /* the list off: the direction, or the
+                                          * spot to blink to, is picked on the
+                                          * map and not over it (2.1.2) */
 
     dx = dy = 0;
     if ((idx == SP_FORCE || idx == SP_SLEEP) && !read_dir(&dx, &dy))

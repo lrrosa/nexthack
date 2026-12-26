@@ -61,17 +61,19 @@ if ($todo) {
     # there. Without python the plain sources compile instead -- print_str
     # draws plain text as ever, so the game is the same, only the banks fuller.
     $cdir = 'src'
+    $list = @()
     if (Get-Command python -ErrorAction SilentlyContinue) {
         & python tools/txtpack.py encode-dir src/txt/next $todo   # not @todo: one stale module is a string, which splats a char per arg
         if ($LASTEXITCODE -ne 0) { throw "Build aborted: tools/txtpack.py could not pack the text." }
         $cdir = 'src/txt/next'
+        $list = @('--list')       # beside each copy, for tools/cgcheck.py below
     } else {
         "NOTE: python not found -- compiling the unpacked text (the banks fill faster)."
     }
     $results = $todo | ForEach-Object -ThrottleLimit 8 -Parallel {
         $env:ZCCCFG = $using:zcccfg
         $env:PATH   = $using:zpath
-        $zargs = @($using:cflags) + ($using:bankFlags)[$_] + @('-Isrc', '-c', "$($using:cdir)/$_.c", '-o', "src/$_.o")
+        $zargs = @($using:cflags) + ($using:bankFlags)[$_] + $using:list + @('-Isrc', '-c', "$($using:cdir)/$_.c", '-o', "src/$_.o")
         $log = & zcc $zargs 2>&1
         [pscustomobject]@{ Mod = $_; Code = $LASTEXITCODE; Log = ($log -join "`n") }
     }
@@ -84,6 +86,22 @@ if ($todo) {
         $_.Code = 1
         $_.Log = "z80asm clamped a literal to 2147483647 (see CLAUDE.md, Gotchas):`n" + $_.Log
         Remove-Item "src/$($_.Mod).o" -ErrorAction SilentlyContinue
+    }
+    # And SDCC itself miscompiles one shape of C without a word: an equality test
+    # of a byte against a global one. tools/cgcheck.py finds what it wrote.
+    if ($list) {
+        $lis = @($results | Where-Object { $_.Code -eq 0 } | ForEach-Object { "$cdir/$($_.Mod).c.lis" })
+        if ($lis) {
+            $wrong = @(& python tools/cgcheck.py $lis)
+            if ($LASTEXITCODE -ne 0 -and -not $wrong) { throw "Build aborted: tools/cgcheck.py failed." }
+            foreach ($r in $results) {
+                $w = @($wrong | Where-Object { $_ -like "$($r.Mod): *" })
+                if (-not $w) { continue }
+                $r.Code = 1
+                $r.Log = "the compiler wrote wrong code (tools/cgcheck.py says how to write the C):`n" + ($w -join "`n")
+                Remove-Item "src/$($r.Mod).o" -ErrorAction SilentlyContinue
+            }
+        }
     }
     $failed = $results | Where-Object { $_.Code -ne 0 -or -not (Test-Path "src/$($_.Mod).o") }
     # Stamp only what actually built, so a failed module stays stale next time.

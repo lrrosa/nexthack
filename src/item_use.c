@@ -184,8 +184,10 @@ void do_quaff(void) __banked
         ADD_SAT8(st_conf, rn2(15) + 15);
         msg("Huh?  What?  Where am I?");
     } else if (ot == O_SLEEPING) {
-        if (intrinsics & INTR_SLEEP_RES) {
-            msg("You yawn.");           /* sleep resistance shrugs it off */
+        if ((intrinsics & INTR_SLEEP_RES) || (ring_fx & RF_FREEACT)) {
+            msg("You yawn.");           /* sleep resistance shrugs it off --
+                                         * and free action, as in NetHack */
+            if (!(intrinsics & INTR_SLEEP_RES)) ring_noticed(RF_FREEACT);
         } else {
             ADD_SAT8(st_sleep, rn2(8) + 5);
             msg("You suddenly fall asleep!");
@@ -306,7 +308,7 @@ void do_eat(void) __banked
         item_use_one((uint8_t)s);
         nutrition += 50;                     /* a snack, not a meal */
         if (nutrition > 1500) nutrition = 1500;
-        if (st_blind) {                      /* NetHack's carrot: the eyes clear */
+        if (BLIND_ILL()) {                   /* NetHack's carrot: the eyes clear */
             st_blind = 0;
             map_dirty = 1;                   /* redraw: the world comes back */
             msg("Your vision clears!");
@@ -351,7 +353,7 @@ static void genocide(uint8_t cursed)
     if (ch == 'x') ch = 'm';            /* the hidden mimic's letter */
     if (cursed) {
         if (summon_near(ch, (uint8_t)(4 + rn2(3))))   /* NetHack sends four to six */
-            msg2("The ", mon_name(ch), " horde arrives!");
+            msg2("The ", mon_name(ch), " horde comes!");
         else                 msg("You hear a distant rumble.");
         return;
     }
@@ -579,7 +581,7 @@ static void apply_pick(void)
             no = (c == ' ') ? "This rock is too hard to dig." : "This wall is too hard to dig.";
     } else if (dy != DIR_DOWN) no = "Never mind.";
     else {
-        c = terrain(x, y);
+        c = item_hero_floor();      /* what lies there is no obstacle (2.1.2) */
         if (AT_BOTTOM(dlvl) || shop_in_room(x, y)) no = "The floor here is too hard.";
         else if (c != '.' && c != '#' && c != CH_GRAVE) no = "You cannot dig here.";
     }
@@ -858,7 +860,7 @@ void do_zap(void) __banked
 
     if (ot == O_WDIG) {                  /* digging needs no aim -- it goes down */
         acted = 1; turns++;
-        if (lvl[hero_y][hero_x] == CH_GRAVE) {   /* NetHack's zap_dig: the grave */
+        if (item_hero_floor() == CH_GRAVE) {     /* NetHack's zap_dig: the grave */
             inv[s].ench--;                       /* opens, and you stay put      */
             item_id_set(O_WDIG);
             grave_dig();
@@ -926,7 +928,7 @@ void do_zap(void) __banked
         if (ot == O_WFIRE)   { hit_monster((uint8_t)mi, (uint8_t)(rn2(8) + 2)); continue; }
         if (ot == O_WMMISSILE) { hit_monster((uint8_t)mi, (uint8_t)(rn2(4) + 2)); continue; }
         if (ot == O_WSLEEP)  { m_sleep[mi] = (uint8_t)(rn2(10) + 8);
-                               msg2("The ", mon_name(m_type[mi]), " falls asleep."); break; }
+                               msg2("The ", mon_name(m_type[mi]), " is asleep."); break; }
         if (ot == O_WSPEED)  { m_haste |= (uint16_t)(1u << mi);   /* +6 (monster_ai) */
                                msg2("The ", mon_name(m_type[mi]), " speeds up."); break; }
         /* O_WTELE: whisk the monster to a random spot, off your back. The

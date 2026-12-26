@@ -54,6 +54,12 @@ jobs:
       - name: bank placement search
         run: python tools/bankpack.py selftest
 
+      # The builds refuse a module this finds the compiler's silent fault in.
+      # There is no compiler here, so what is checked is the checker: the code
+      # SDCC wrote wrong in 2.1.1 must be named, and its right look-alikes not.
+      - name: compiler fault detector
+        run: python tools/cgcheck.py selftest
+
       - name: bank manifest matches the builds
         shell: pwsh
         run: ./tools/check-manifest.ps1
