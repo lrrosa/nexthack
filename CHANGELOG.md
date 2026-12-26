@@ -8,16 +8,16 @@ Every release ships its binaries — `nexthack.nex` (ZX Spectrum Next),
 `nexthack128.tap` (ZX Spectrum 128K) and, from 2.1.0, `nexthackmsx.rom`
 (MSX) — on the [Releases](https://github.com/lrrosa/nexthack/releases) page.
 
-## [Unreleased]
+## [2.1.2] — 2026-12-26
 
 **A full bug hunt over 2.1.1, and everything it found, fixed.** Two of
 the bugs were the compiler's: on both Spectrums it had silently built two
 functions wrong, so the things you took off a level's floor were there
 again on every visit, and the gods kept some of their artifacts from most
 heroes. The rest are the game's own, from a rest that a blind hero did not
-survive to a rat's corpse that sold for 286 gold. Each fix was proven in
-an emulator on the three machines. **Saves are unchanged**: 2.1.1 and this
-version load each other's.
+survive to a rat's corpse that sold for 286 gold. Every fix was proven in
+an emulator, on each machine it touches. **Saves are unchanged**: 2.1.1
+and 2.1.2 load each other's.
 
 ### Fixed
 - **Things you had picked up came back** (Next and 128K): something that
